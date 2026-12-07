@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { evaluateRelease } from '../../src/engine/evaluate.ts';
-import { buildEvidencePack } from '../../src/engine/evidencePack.ts';
-import type { ChangeRecord } from '../../src/engine/types.ts';
+import { evaluateRelease } from '../../src/engine/evaluate';
+import { buildEvidencePack } from '../../src/engine/evidencePack';
+import type { ChangeRecord } from '../../src/engine/types';
 import {
   cleanChange,
   enrichmentFailedChange,
@@ -10,7 +10,7 @@ import {
   releasedFutureCtx,
   selfApprovedChange,
   unreleasedCtx,
-} from '../fixtures/changes.ts';
+} from '../fixtures/changes';
 
 describe('buildEvidencePack', () => {
   it('14. is deterministic, escapes pipes, lists every non-pass finding, and uses injected generatedAt', () => {

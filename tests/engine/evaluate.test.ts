@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { evaluateChange, evaluateRelease } from '../../src/engine/evaluate.ts';
-import type { ControlId } from '../../src/engine/types.ts';
+import { evaluateChange, evaluateRelease } from '../../src/engine/evaluate';
+import type { ControlId } from '../../src/engine/types';
 import {
   allFixtureChanges,
   cleanChange,
@@ -9,7 +9,7 @@ import {
   releasedFutureCtx,
   selfApprovedChange,
   unreleasedCtx,
-} from '../fixtures/changes.ts';
+} from '../fixtures/changes';
 
 function deepFreeze<T>(obj: T): T {
   if (obj && typeof obj === 'object') {

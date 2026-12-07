@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { collectChange, type RawChangeInput } from '../../src/adapters/collector.ts';
-import { evaluateRelease } from '../../src/engine/evaluate.ts';
+import { collectChange, type RawChangeInput } from '../../src/adapters/collector';
+import { evaluateRelease } from '../../src/engine/evaluate';
 import {
   rawCleanChange,
   rawReapprovedChange,
   rawRevokedChange,
   rawSelfApprovedChange,
-} from '../fixtures/jiraRaw.ts';
+} from '../fixtures/jiraRaw';
 
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === 'object') {

@@ -1,1 +1,1 @@
-export { probe } from './actions/probe.ts';
+export { probe } from './actions/probe';

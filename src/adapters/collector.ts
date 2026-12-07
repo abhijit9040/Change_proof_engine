@@ -1,5 +1,5 @@
-import { isApprovedStatus, parseIsoTimestampToUtcMs } from '../engine/controls.ts';
-import type { ChangeRecord, LinkedIssue, SourceState } from '../engine/types.ts';
+import { isApprovedStatus, parseIsoTimestampToUtcMs } from '../engine/controls';
+import type { ChangeRecord, LinkedIssue, SourceState } from '../engine/types';
 
 export type RawJiraUser = {
   accountId: string;

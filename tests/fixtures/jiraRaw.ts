@@ -2,7 +2,7 @@
  * Raw Jira REST v3 fixture shapes for pure collector tests.
  * Note: documented shape, verify against the Phase 0.5 probe.
  */
-import type { RawChangeInput } from '../../src/adapters/collector.ts';
+import type { RawChangeInput } from '../../src/adapters/collector';
 
 export const rawCleanChange: RawChangeInput = {
   issue: {

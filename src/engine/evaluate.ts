@@ -1,4 +1,4 @@
-import { checkApproval, checkOrder, checkReviewer, checkTests } from './controls.ts';
+import { checkApproval, checkOrder, checkReviewer, checkTests } from './controls';
 import type {
   ChangeRecord,
   ControlId,
@@ -6,7 +6,7 @@ import type {
   ReleaseContext,
   ReleaseReport,
   Status,
-} from './types.ts';
+} from './types';
 
 const CONTROL_ORDER: readonly ControlId[] = ['APPROVAL', 'REVIEWER', 'TESTS', 'ORDER'];
 

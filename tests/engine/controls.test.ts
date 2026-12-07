@@ -7,8 +7,8 @@ import {
   checkOrder,
   checkReviewer,
   checkTests,
-} from '../../src/engine/controls.ts';
-import type { ChangeRecord, Finding, ReleaseContext } from '../../src/engine/types.ts';
+} from '../../src/engine/controls';
+import type { ChangeRecord, Finding, ReleaseContext } from '../../src/engine/types';
 import {
   allFixtureChanges,
   changelogFailedChange,
@@ -24,7 +24,7 @@ import {
   releasedMissingDateCtx,
   selfApprovedChange,
   unreleasedCtx,
-} from '../fixtures/changes.ts';
+} from '../fixtures/changes';
 
 function assertFindingInvariants(finding: Finding, change: ChangeRecord): void {
   if (finding.status === 'pass') {

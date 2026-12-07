@@ -6,7 +6,7 @@ import type {
   Finding,
   ReleaseContext,
   ReleaseReport,
-} from './types.ts';
+} from './types';
 
 const CONTROL_COLUMNS: readonly ControlId[] = ['APPROVAL', 'REVIEWER', 'TESTS', 'ORDER'];
 const LIMITATIONS_TEXT = 'Limitations: unknown means not verifiable from available data.';

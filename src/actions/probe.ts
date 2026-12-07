@@ -1,7 +1,7 @@
 // TEMPORARY: Phase 0.5 live probe and bundler canary. Remove after verifying live site shapes.
 import api, { getAppContext, route, type APIResponse } from '@forge/api';
-import { collectChange } from '../adapters/collector.ts';
-import { evaluateRelease } from '../engine/evaluate.ts';
+import { collectChange } from '../adapters/collector';
+import { evaluateRelease } from '../engine/evaluate';
 
 const PROBE_PROJECT_KEY = 'CPDEMO';
 const MAX_SHAPE_DEPTH = 6;

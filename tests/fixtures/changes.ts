@@ -1,4 +1,4 @@
-import type { ChangeRecord, ReleaseContext } from '../../src/engine/types.ts';
+import type { ChangeRecord, ReleaseContext } from '../../src/engine/types';
 
 export const releasedFutureCtx: ReleaseContext = {
   versionName: 'v1.0.0',

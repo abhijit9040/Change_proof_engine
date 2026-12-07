@@ -1,4 +1,4 @@
-import type { ChangeRecord, Finding, ReleaseContext } from './types.ts';
+import type { ChangeRecord, Finding, ReleaseContext } from './types';
 
 export const APPROVED_STATUSES: readonly string[] = ['Approved'];
 export const TEST_LABEL = 'test-evidence';
