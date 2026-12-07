@@ -5,7 +5,15 @@
   "main": "index.js",
   "license": "MIT",
   "private": true,
+  "scripts": {
+    "test": "node --test --experimental-test-coverage \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
   "dependencies": {
     "@forge/api": "^8.6.0-next.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "5.9.2"
   }
 }

@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { evaluateRelease } from '../../src/engine/evaluate.ts';
+import { buildEvidencePack } from '../../src/engine/evidencePack.ts';
+import type { ChangeRecord } from '../../src/engine/types.ts';
+import {
+  cleanChange,
+  enrichmentFailedChange,
+  linksFailedChange,
+  releasedFutureCtx,
+  selfApprovedChange,
+  unreleasedCtx,
+} from '../fixtures/changes.ts';
+
+describe('buildEvidencePack', () => {
+  it('14. is deterministic, escapes pipes, lists every non-pass finding, and uses injected generatedAt', () => {
+    const pipedFail: ChangeRecord = {
+      ...selfApprovedChange,
+      key: 'CPDEMO-2',
+    };
+    const report = evaluateRelease(
+      [cleanChange, pipedFail, linksFailedChange],
+      {
+        versionName: 'v1.0 | RC1',
+        released: true,
+        releaseDate: '2026-12-10',
+      },
+    );
+
+    // Inject a pipe into a finding reason copy to guarantee table pipe escaping is tested directly
+    const reportWithPipeReason = {
+      ...report,
+      findings: report.findings.map((f) =>
+        f.changeKey === 'CPDEMO-2' && f.control === 'REVIEWER'
+          ? { ...f, reason: 'self-approval | author == approver\nneeds second reviewer' }
+          : f,
+      ),
+      matrix: {
+        ...report.matrix,
+        'CPDEMO-2': {
+          ...report.matrix['CPDEMO-2'],
+          REVIEWER: {
+            ...report.matrix['CPDEMO-2'].REVIEWER,
+            reason: 'self-approval | author == approver\nneeds second reviewer',
+          },
+        },
+      },
+    };
+
+    const generatedAt = '2026-12-06T12:00:00.000Z';
+    const packA = buildEvidencePack(reportWithPipeReason, { ...releasedFutureCtx, versionName: 'v1.0 | RC1' }, { generatedAt });
+    const packB = buildEvidencePack(reportWithPipeReason, { ...releasedFutureCtx, versionName: 'v1.0 | RC1' }, { generatedAt });
+
+    assert.equal(packA.markdown, packB.markdown);
+    assert.deepEqual(packA.json, packB.json);
+
+    assert.ok(packA.markdown.includes(generatedAt));
+    assert.ok(packA.markdown.includes('NOT READY'));
+    assert.ok(packA.markdown.includes('unknown means not verifiable from available data'));
+    assert.ok(packA.markdown.includes('self-approval \\| author == approver needs second reviewer'));
+
+    // Every non-pass finding appears in the gap list and json.gaps
+    const nonPass = reportWithPipeReason.findings.filter((f) => f.status !== 'pass');
+    assert.equal(packA.json.gaps.length, nonPass.length);
+    for (const gap of nonPass) {
+      assert.ok(
+        packA.markdown.includes(`${gap.changeKey}`) && packA.markdown.includes(`${gap.control}`),
+        `Expected gap ${gap.changeKey} ${gap.control} in markdown`,
+      );
+      for (const c of gap.citations) {
+        assert.ok(
+          packA.markdown.includes(`${c.label} (${c.keyOrUrl})`),
+          `Expected citation formatted as "label (keyOrUrl)" for ${gap.changeKey}:${gap.control}`,
+        );
+      }
+    }
+  });
+
+  it('lists na findings in the gap list for unreleased versions', () => {
+    const report = evaluateRelease([cleanChange], unreleasedCtx);
+    const pack = buildEvidencePack(report, unreleasedCtx, { generatedAt: '2026-12-06T00:00:00Z' });
+    assert.equal(pack.json.gaps.length, 1);
+    assert.equal(pack.json.gaps[0].control, 'ORDER');
+    assert.equal(pack.json.gaps[0].status, 'na');
+    assert.match(pack.markdown, /ORDER.*na/i);
+  });
+
+  it('handles empty releases and clean releases with enrichment notes', () => {
+    const emptyReport = evaluateRelease([], releasedFutureCtx);
+    const emptyPack = buildEvidencePack(emptyReport, releasedFutureCtx, {
+      generatedAt: '2026-12-06T00:00:00Z',
+    });
+    assert.match(emptyPack.markdown, /_No changes found in this release\._/);
+    assert.match(emptyPack.markdown, /_No gaps or non-pass findings\._/);
+    assert.match(emptyPack.markdown, /no changes found in this release/);
+
+    const enrichmentReport = evaluateRelease([enrichmentFailedChange], releasedFutureCtx);
+    const enrichmentPack = buildEvidencePack(enrichmentReport, releasedFutureCtx, {
+      generatedAt: '2026-12-06T00:00:00Z',
+    });
+    assert.equal(enrichmentPack.json.ready, true);
+    assert.match(enrichmentPack.markdown, /## Notes/);
+    assert.match(enrichmentPack.markdown, /enrichment source failed: confluence/);
+
+    const gapWithNotesReport = evaluateRelease(
+      [
+        {
+          ...selfApprovedChange,
+          sources: { ...selfApprovedChange.sources, confluence: 'failed' },
+        },
+      ],
+      releasedFutureCtx,
+    );
+    const gapWithNotesPack = buildEvidencePack(gapWithNotesReport, releasedFutureCtx, {
+      generatedAt: '2026-12-06T00:00:00Z',
+    });
+    assert.match(gapWithNotesPack.markdown, /  - Notes: enrichment source failed: confluence/);
+  });
+});
