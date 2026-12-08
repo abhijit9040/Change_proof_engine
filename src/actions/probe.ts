@@ -1,9 +1,12 @@
-// TEMPORARY: Phase 0.5 live probe v2 and bundler canary. Remove after verifying live site shapes.
+// TEMPORARY: Phase 0.5/2b live probe and bundler canary. Remove after verifying live site shapes.
 import api, { getAppContext, route, type APIResponse } from '@forge/api';
+import { checkReleaseForProject } from '../adapters/checkRelease';
 import { collectChange } from '../adapters/collector';
+import { createForgeJiraRequester } from '../adapters/forgeJira';
+import { DEFAULT_PROJECT_KEY } from '../adapters/jira';
 import { evaluateRelease } from '../engine/evaluate';
 
-const PROBE_PROJECT_KEY = 'CPDEMO';
+const PROBE_PROJECT_KEY = DEFAULT_PROJECT_KEY;
 const MAX_SHAPE_DEPTH = 6;
 
 type ArrayShapeNode = {
@@ -471,6 +474,58 @@ export async function probe(payload?: unknown, context?: unknown): Promise<strin
   // g. Bundler canary
   const canary = runBundlerCanary();
 
+  // h. Live pipeline check (Phase 2b TEMPORARY)
+  let pipeline: unknown;
+  try {
+    const pipelineRes = await checkReleaseForProject(createForgeJiraRequester(), {
+      projectKey: DEFAULT_PROJECT_KEY,
+      versionName: 'probe-1.0',
+    });
+    if (!pipelineRes.ok) {
+      pipeline = {
+        ok: false,
+        error: {
+          code: pipelineRes.error.code,
+          message: redactSensitiveText(pipelineRes.error.message),
+        },
+      };
+    } else {
+      const changes: Record<string, Record<string, { status: string; reason: string }>> = {};
+      for (const [changeKey, controls] of Object.entries(pipelineRes.value.report.matrix)) {
+        changes[changeKey] = {
+          APPROVAL: { status: controls.APPROVAL.status, reason: controls.APPROVAL.reason },
+          REVIEWER: { status: controls.REVIEWER.status, reason: controls.REVIEWER.reason },
+          TESTS: { status: controls.TESTS.status, reason: controls.TESTS.reason },
+          ORDER: { status: controls.ORDER.status, reason: controls.ORDER.reason },
+        };
+      }
+      pipeline = {
+        ok: true,
+        ready: pipelineRes.value.report.ready,
+        counts: pipelineRes.value.report.counts,
+        truncated: pipelineRes.value.truncated,
+        changes,
+      };
+    }
+  } catch {
+    pipeline = { ok: false, error: { code: 'unexpected_error', message: 'pipeline check threw' } };
+  }
+
+  const pipelineSerialized = JSON.stringify(pipeline);
+  const uuidRe = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  if (
+    pipelineSerialized.includes('@') ||
+    pipelineSerialized.includes('accountId') ||
+    uuidRe.test(pipelineSerialized)
+  ) {
+    const errJson = JSON.stringify({
+      error: 'redaction_guard_triggered',
+      message: 'pipeline output matched forbidden pattern (@, accountId, or UUID)',
+    });
+    console.log(errJson);
+    return errJson;
+  }
+
   const output = {
     env: {
       nodeVersion: process.version,
@@ -479,10 +534,20 @@ export async function probe(payload?: unknown, context?: unknown): Promise<strin
     derivedProjectKey,
     fixVersionsSummary,
     canary,
+    pipeline,
     calls,
   };
 
   const jsonString = JSON.stringify(output);
+  if (jsonString.includes('@') || uuidRe.test(jsonString)) {
+    const errJson = JSON.stringify({
+      error: 'redaction_guard_triggered',
+      message: 'probe output matched forbidden pattern (@ or UUID)',
+    });
+    console.log(errJson);
+    return errJson;
+  }
+
   console.log(jsonString);
   return jsonString;
 }
