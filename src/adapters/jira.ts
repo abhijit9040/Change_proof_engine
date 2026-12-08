@@ -53,6 +53,13 @@ export type LinkedIssueDetail = {
   statusCategoryKey?: string;
 };
 
+function buildQueryPath(basePath: string, params: Record<string, string>): string {
+  const query = Object.entries(params)
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join('&');
+  return `${basePath}?${query}`;
+}
+
 function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -280,21 +287,26 @@ export async function searchIssuesByFixVersion(
   const jql = `project = ${validKey.value} AND fixVersion = "${escapeJqlString(versionName)}" ORDER BY key ASC`;
   const fields = 'summary,assignee,reporter,labels,status,fixVersions,issuelinks';
   const issues: JiraIssueRecord[] = [];
+  const seenTokens = new Set<string>();
   let nextPageToken: string | undefined;
   let truncated = false;
 
   while (issues.length < MAX_SEARCH_ISSUES) {
     const remaining = MAX_SEARCH_ISSUES - issues.length;
-    const params = new URLSearchParams({
+    const queryParams: Record<string, string> = {
       jql,
       fields,
       maxResults: String(remaining),
-    });
-    if (nextPageToken) {
-      params.set('nextPageToken', nextPageToken);
+    };
+    if (nextPageToken !== undefined) {
+      queryParams.nextPageToken = nextPageToken;
     }
 
-    const res = await requestJson(requester, `/rest/api/3/search/jql?${params.toString()}`, options);
+    const res = await requestJson(
+      requester,
+      buildQueryPath('/rest/api/3/search/jql', queryParams),
+      options,
+    );
     if (!res.ok) return res;
 
     if (!res.value || typeof res.value !== 'object') {
@@ -313,6 +325,12 @@ export async function searchIssuesByFixVersion(
       return {
         ok: false,
         error: { code: 'invalid_shape', message: 'Search response missing issues array' },
+      };
+    }
+    if (typeof page.isLast !== 'boolean') {
+      return {
+        ok: false,
+        error: { code: 'incomplete_search', message: 'Search response missing isLast flag' },
       };
     }
 
@@ -339,17 +357,27 @@ export async function searchIssuesByFixVersion(
       typeof page.nextPageToken === 'string' && page.nextPageToken.length > 0
         ? page.nextPageToken
         : undefined;
-    const isLast = page.isLast === true || !token;
 
-    if (issues.length >= MAX_SEARCH_ISSUES && !isLast) {
+    if (page.isLast === true) {
+      break;
+    }
+
+    if (issues.length >= MAX_SEARCH_ISSUES) {
       truncated = true;
       break;
     }
 
-    if (isLast || page.issues.length === 0) {
-      break;
+    if (!token || seenTokens.has(token)) {
+      return {
+        ok: false,
+        error: {
+          code: 'incomplete_search',
+          message: 'Search response reported isLast=false without a new nextPageToken',
+        },
+      };
     }
 
+    seenTokens.add(token);
     nextPageToken = token;
   }
 
@@ -371,13 +399,12 @@ export async function fetchChangelog(
   let startAt = 0;
 
   while (true) {
-    const params = new URLSearchParams({
-      startAt: String(startAt),
-      maxResults: '100',
-    });
     const res = await requestJson(
       requester,
-      `/rest/api/3/issue/${encodeURIComponent(validKey.value)}/changelog?${params.toString()}`,
+      buildQueryPath(`/rest/api/3/issue/${encodeURIComponent(validKey.value)}/changelog`, {
+        startAt: String(startAt),
+        maxResults: '100',
+      }),
       options,
     );
     if (!res.ok) return res;
@@ -397,6 +424,15 @@ export async function fetchChangelog(
       return {
         ok: false,
         error: { code: 'invalid_shape', message: 'Changelog response missing values array' },
+      };
+    }
+    if (typeof page.isLast !== 'boolean') {
+      return {
+        ok: false,
+        error: {
+          code: 'incomplete_changelog',
+          message: 'Changelog response missing isLast flag',
+        },
       };
     }
 
@@ -478,13 +514,16 @@ export async function fetchLinkedIssueDetails(
   for (let i = 0; i < uniqueKeys.length; i += MAX_LINKED_BATCH) {
     const chunk = uniqueKeys.slice(i, i + MAX_LINKED_BATCH);
     const jql = `key in (${chunk.map((k) => `"${k}"`).join(',')})`;
-    const params = new URLSearchParams({
-      jql,
-      fields: 'labels,status',
-      maxResults: String(chunk.length),
-    });
 
-    const res = await requestJson(requester, `/rest/api/3/search/jql?${params.toString()}`, options);
+    const res = await requestJson(
+      requester,
+      buildQueryPath('/rest/api/3/search/jql', {
+        jql,
+        fields: 'labels,status',
+        maxResults: String(chunk.length),
+      }),
+      options,
+    );
     if (!res.ok) return res;
 
     if (!res.value || typeof res.value !== 'object') {
@@ -494,11 +533,20 @@ export async function fetchLinkedIssueDetails(
       };
     }
 
-    const page = res.value as { issues?: unknown };
+    const page = res.value as { isLast?: unknown; issues?: unknown };
     if (!Array.isArray(page.issues)) {
       return {
         ok: false,
         error: { code: 'invalid_shape', message: 'Linked-issues response missing issues array' },
+      };
+    }
+    if (page.isLast === false) {
+      return {
+        ok: false,
+        error: {
+          code: 'incomplete_linked_lookup',
+          message: 'Linked-issues lookup returned incomplete page',
+        },
       };
     }
 

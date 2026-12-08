@@ -171,6 +171,246 @@ describe('jira adapter', () => {
     });
   });
 
+  it('rejects hostile project/issue keys before calling requester and encodes hostile query values safely', async () => {
+    let called = 0;
+    const neverCalled: JiraRequester = async () => {
+      called += 1;
+      return jsonRes(200, {});
+    };
+
+    const hostileKeys = [
+      'CPDEM/../other',
+      'CPDEM?a=1',
+      'CPDEM#frag',
+      'CPDEM&x=1',
+      'CPDEM%0A',
+      'CPDEM café',
+      'CPDEM 🚀',
+      'CPDEM"quote',
+    ];
+    for (const bad of hostileKeys) {
+      assert.equal((await listVersions(neverCalled, bad)).ok, false);
+      assert.equal((await searchIssuesByFixVersion(neverCalled, bad, 'v1')).ok, false);
+      assert.equal((await fetchChangelog(neverCalled, `${bad}-1`)).ok, false);
+      assert.equal((await fetchLinkedIssueDetails(neverCalled, [`${bad}-1`])).ok, false);
+    }
+    for (const badIssue of [
+      'CPDEM-1/../2',
+      'CPDEM-1?x=1',
+      'CPDEM-1#frag',
+      'CPDEM-1&b=2',
+      'CPDEM-1%0A',
+      'CPDEM-1 café',
+      'CPDEM-1 🚀',
+    ]) {
+      assert.equal((await fetchChangelog(neverCalled, badIssue)).ok, false);
+      assert.equal((await fetchLinkedIssueDetails(neverCalled, [badIssue])).ok, false);
+    }
+    assert.equal(called, 0, 'Hostile keys must never reach requester');
+
+    const hostileVersion = 'v 1.0 &evil=1 #frag ?q=2 ../up %0A \n "OR\\1 café 🚀';
+    const hostileToken = 'tok&evil=1#frag?x=../%0A café 🚀';
+    const seenPaths: string[] = [];
+
+    const requester: JiraRequester = async (path) => {
+      seenPaths.push(path);
+      if (seenPaths.length === 1) {
+        return jsonRes(200, { isLast: false, nextPageToken: hostileToken, issues: [] });
+      }
+      return jsonRes(200, { isLast: true, issues: [] });
+    };
+
+    const searchRes = await searchIssuesByFixVersion(requester, 'CPDEM', hostileVersion);
+    assert.equal(searchRes.ok, true);
+    assert.equal(seenPaths.length, 2);
+
+    for (const path of seenPaths) {
+      assert.ok(path.startsWith('/rest/api/3/search/jql?'));
+      assert.equal(path.includes('#'), false, 'Path must not contain raw # fragment');
+      assert.equal(path.indexOf('?', path.indexOf('?') + 1), -1, 'Only one ? allowed');
+      assert.equal(path.includes(' '), false, 'Spaces must be %20-encoded');
+      assert.equal(path.includes('+'), false, 'Should use %20 via encodeURIComponent, not +');
+      const rawParams = path.slice(path.indexOf('?') + 1).split('&');
+      const paramNames = rawParams.map((p) => decodeURIComponent(p.split('=')[0]));
+      for (const name of paramNames) {
+        assert.ok(
+          ['jql', 'fields', 'maxResults', 'nextPageToken'].includes(name),
+          `Unexpected query parameter injected: ${name}`,
+        );
+      }
+    }
+
+    const parsedPage2 = new URL(`https://example.local${seenPaths[1]}`).searchParams;
+    assert.equal(parsedPage2.get('nextPageToken'), hostileToken);
+  });
+
+  it('returns ok:false on network throw, non-200 statuses, malformed JSON, invalid shapes, and partial pages', async () => {
+    const throwingRequester: JiraRequester = async () => {
+      throw new Error('ECONNRESET');
+    };
+    const thrownRes = await listVersions(throwingRequester, 'CPDEM');
+    assert.equal(thrownRes.ok, false);
+    if (!thrownRes.ok) assert.equal(thrownRes.error.code, 'request_failed');
+
+    const badJsonRes = await listVersions(
+      async () => ({
+        status: 200,
+        json: async () => {
+          throw new SyntaxError('Unexpected token');
+        },
+      }),
+      'CPDEM',
+    );
+    assert.equal(badJsonRes.ok, false);
+    if (!badJsonRes.ok) assert.equal(badJsonRes.error.code, 'invalid_json');
+
+    const status404 = await listVersions(async () => jsonRes(404, {}), 'CPDEM');
+    assert.equal(status404.ok, false);
+    if (!status404.ok) assert.equal(status404.error.code, 'not_found');
+
+    const status500 = await listVersions(async () => jsonRes(500, {}), 'CPDEM');
+    assert.equal(status500.ok, false);
+    if (!status500.ok) assert.equal(status500.error.code, 'http_error');
+
+    // listVersions invalid shape + coercive filtering
+    assert.equal((await listVersions(async () => jsonRes(200, { not: 'array' }), 'CPDEM')).ok, false);
+    const partialVersions = await listVersions(
+      async () =>
+        jsonRes(200, [
+          null,
+          { name: 'missing-released' },
+          { id: 42, name: 'v2', released: false, archived: true, projectId: 99 },
+        ]),
+      'CPDEM',
+    );
+    assert.equal(partialVersions.ok, true);
+    if (partialVersions.ok) {
+      assert.equal(partialVersions.value.length, 1);
+      assert.equal(partialVersions.value[0].id, '42');
+    }
+
+    // searchIssuesByFixVersion error & partial page branches
+    assert.equal((await searchIssuesByFixVersion(async () => jsonRes(200, {}), 'CPDEM', '   ')).ok, false);
+    assert.equal((await searchIssuesByFixVersion(async () => jsonRes(200, null), 'CPDEM', 'v1')).ok, false);
+    assert.equal((await searchIssuesByFixVersion(async () => jsonRes(200, { isLast: true }), 'CPDEM', 'v1')).ok, false);
+    const partialSearchNoToken = await searchIssuesByFixVersion(
+      async () => jsonRes(200, { isLast: false, issues: [] }),
+      'CPDEM',
+      'v1',
+    );
+    assert.equal(partialSearchNoToken.ok, false);
+    const missingIsLastSearch = await searchIssuesByFixVersion(
+      async () => jsonRes(200, { issues: [] }),
+      'CPDEM',
+      'v1',
+    );
+    assert.equal(missingIsLastSearch.ok, false);
+
+    // fetchChangelog error & partial page branches
+    assert.equal((await fetchChangelog(async () => jsonRes(200, null), 'CPDEM-1')).ok, false);
+    assert.equal((await fetchChangelog(async () => jsonRes(200, { isLast: true }), 'CPDEM-1')).ok, false);
+    assert.equal(
+      (await fetchChangelog(async () => jsonRes(200, { values: [] }), 'CPDEM-1')).ok,
+      false,
+    );
+    assert.equal(
+      (await fetchChangelog(async () => jsonRes(200, { isLast: false, values: [] }), 'CPDEM-1')).ok,
+      false,
+    );
+    const weirdChangelog = await fetchChangelog(
+      async () =>
+        jsonRes(200, {
+          isLast: true,
+          values: [
+            null,
+            { created: 123, items: [] },
+            {
+              created: '2026-12-06T10:00:00.000Z',
+              author: { accountId: '' },
+              items: [null, { field: 123 }, { field: 'status', fromString: null, toString: 'Approved' }],
+            },
+          ],
+        }),
+      'CPDEM-1',
+    );
+    assert.equal(weirdChangelog.ok, true);
+    if (weirdChangelog.ok) {
+      assert.equal(weirdChangelog.value.values.length, 1);
+      assert.equal(weirdChangelog.value.values[0].author, undefined);
+      assert.equal(weirdChangelog.value.values[0].items.length, 1);
+    }
+
+    // fetchLinkedIssueDetails empty, invalid shapes, and partial page
+    let emptyCalled = false;
+    const emptyLinks = await fetchLinkedIssueDetails(async () => {
+      emptyCalled = true;
+      return jsonRes(200, {});
+    }, []);
+    assert.equal(emptyLinks.ok, true);
+    assert.equal(emptyCalled, false);
+
+    assert.equal((await fetchLinkedIssueDetails(async () => jsonRes(200, null), ['CPDEM-2'])).ok, false);
+    assert.equal(
+      (await fetchLinkedIssueDetails(async () => jsonRes(200, { isLast: true }), ['CPDEM-2'])).ok,
+      false,
+    );
+    assert.equal(
+      (await fetchLinkedIssueDetails(async () => jsonRes(200, { isLast: false, issues: [] }), ['CPDEM-2'])).ok,
+      false,
+    );
+    const partialLinked = await fetchLinkedIssueDetails(
+      async () =>
+        jsonRes(200, {
+          isLast: true,
+          issues: [null, { key: 999 }, { key: 'CPDEM-2', fields: { labels: [123, 'test-evidence'] } }],
+        }),
+      ['CPDEM-2'],
+    );
+    assert.equal(partialLinked.ok, true);
+    if (partialLinked.ok) {
+      assert.deepEqual(partialLinked.value['CPDEM-2'].labels, ['test-evidence']);
+      assert.equal(partialLinked.value['CPDEM-2'].statusCategoryKey, undefined);
+    }
+  });
+
+  it('retries once on HTTP 429 honoring plain-record headers, missing headers, and non-numeric Retry-After', async () => {
+    const slept: number[] = [];
+    const sleep = async (ms: number): Promise<void> => {
+      slept.push(ms);
+    };
+
+    let attemptPlain = 0;
+    const plainHeaderRes = await listVersions(
+      async () => {
+        attemptPlain += 1;
+        if (attemptPlain === 1) {
+          return {
+            status: 429,
+            headers: { 'Retry-After': '0.5' },
+            json: async () => ({}),
+          };
+        }
+        return jsonRes(500, {});
+      },
+      'CPDEM',
+      { sleep },
+    );
+    assert.equal(plainHeaderRes.ok, false);
+    assert.deepEqual(slept, [500]);
+
+    slept.length = 0;
+    await listVersions(async () => jsonRes(429, {}), 'CPDEM', { sleep });
+    assert.deepEqual(slept, [1000]);
+
+    slept.length = 0;
+    await listVersions(
+      async () => jsonRes(429, {}, { 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' }),
+      'CPDEM',
+      { sleep },
+    );
+    assert.deepEqual(slept, [1000]);
+  });
+
   it('retries once on HTTP 429 honoring Retry-After capped at 5s, and fails on second 429', async () => {
     const slept: number[] = [];
     const sleep = async (ms: number): Promise<void> => {
