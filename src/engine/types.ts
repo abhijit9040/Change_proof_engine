@@ -17,8 +17,8 @@ export type LinkedIssue = {
 
 /**
  * Collector contract: approvedAt/approverAccountId come from the LATEST transition
- * into an approved status, unless the issue was later moved out of approval and
- * not re-approved, in which case leave them undefined.
+ * into an approved status, unless a later transition moves the issue into a
+ * pre-approval status without re-approval, in which case leave them undefined.
  */
 export type ChangeRecord = {
   key: string;

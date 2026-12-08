@@ -38,6 +38,7 @@ export type JiraIssueRecord = {
   assignee: RawJiraUser | null;
   reporter: RawJiraUser | null;
   linkedIssueKeys: string[];
+  issuelinksCount: number;
 };
 
 export type SearchIssuesResult = {
@@ -45,7 +46,9 @@ export type SearchIssuesResult = {
   truncated: boolean;
 };
 
-export type JiraChangelog = NonNullable<RawChangeInput['changelog']>;
+export type JiraChangelog = NonNullable<RawChangeInput['changelog']> & {
+  pagesFetched?: number;
+};
 
 export type LinkedIssueDetail = {
   key: string;
@@ -175,6 +178,7 @@ async function requestJson(
           error: {
             code: response.status === 404 ? 'not_found' : 'http_error',
             message: `Jira API returned HTTP ${response.status}`,
+            httpStatus: response.status,
           },
         },
       };
@@ -188,7 +192,11 @@ async function requestJson(
         kind: 'err',
         res: {
           ok: false,
-          error: { code: 'invalid_json', message: 'Jira API returned invalid JSON' },
+          error: {
+            code: 'invalid_json',
+            message: 'Jira API returned invalid JSON',
+            httpStatus: response.status,
+          },
         },
       };
     }
@@ -205,7 +213,11 @@ async function requestJson(
   if (second.kind === 'err') return second.res;
   return {
     ok: false,
-    error: { code: 'rate_limited', message: 'Jira API rate limited (HTTP 429) after retry' },
+    error: {
+      code: 'rate_limited',
+      message: 'Jira API rate limited (HTTP 429) after retry',
+      httpStatus: 429,
+    },
   };
 }
 
@@ -350,6 +362,7 @@ export async function searchIssuesByFixVersion(
         assignee: sanitizeUser(f.assignee),
         reporter: sanitizeUser(f.reporter),
         linkedIssueKeys: extractLinkedKeys(f.issuelinks),
+        issuelinksCount: Array.isArray(f.issuelinks) ? f.issuelinks.length : 0,
       });
     }
 
@@ -397,8 +410,10 @@ export async function fetchChangelog(
 
   const values: JiraChangelog['values'] = [];
   let startAt = 0;
+  let pagesFetched = 0;
 
   while (true) {
+    pagesFetched += 1;
     const res = await requestJson(
       requester,
       buildQueryPath(`/rest/api/3/issue/${encodeURIComponent(validKey.value)}/changelog`, {
@@ -471,7 +486,7 @@ export async function fetchChangelog(
     if (page.isLast === true) {
       return {
         ok: true,
-        value: { complete: true, values },
+        value: { complete: true, values, pagesFetched },
       };
     }
 
@@ -487,6 +502,33 @@ export async function fetchChangelog(
 
     startAt += page.values.length;
   }
+}
+
+export function buildLinkedIssueBatchPath(keys: readonly string[]): string {
+  const jql = `key in (${keys.map((k) => `"${k}"`).join(',')})`;
+  return buildQueryPath('/rest/api/3/search/jql', {
+    jql,
+    fields: 'labels,status',
+    maxResults: String(keys.length),
+  });
+}
+
+export function buildRedactedLinkedBatchPaths(keys: readonly string[]): string[] {
+  const uniqueKeys: string[] = [];
+  const seen = new Set<string>();
+  for (const key of keys) {
+    if (ISSUE_KEY_RE.test(key) && !seen.has(key)) {
+      seen.add(key);
+      uniqueKeys.push(key);
+    }
+  }
+  const paths: string[] = [];
+  for (let i = 0; i < uniqueKeys.length; i += MAX_LINKED_BATCH) {
+    const chunk = uniqueKeys.slice(i, i + MAX_LINKED_BATCH);
+    const placeholders = chunk.map((_, idx) => `<KEY_${idx + 1}>`);
+    paths.push(buildLinkedIssueBatchPath(placeholders));
+  }
+  return paths;
 }
 
 export async function fetchLinkedIssueDetails(
@@ -513,17 +555,8 @@ export async function fetchLinkedIssueDetails(
 
   for (let i = 0; i < uniqueKeys.length; i += MAX_LINKED_BATCH) {
     const chunk = uniqueKeys.slice(i, i + MAX_LINKED_BATCH);
-    const jql = `key in (${chunk.map((k) => `"${k}"`).join(',')})`;
 
-    const res = await requestJson(
-      requester,
-      buildQueryPath('/rest/api/3/search/jql', {
-        jql,
-        fields: 'labels,status',
-        maxResults: String(chunk.length),
-      }),
-      options,
-    );
+    const res = await requestJson(requester, buildLinkedIssueBatchPath(chunk), options);
     if (!res.ok) return res;
 
     if (!res.value || typeof res.value !== 'object') {

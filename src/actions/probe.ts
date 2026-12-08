@@ -488,6 +488,9 @@ export async function probe(payload?: unknown, context?: unknown): Promise<strin
         error: {
           code: pipelineRes.error.code,
           message: redactSensitiveText(pipelineRes.error.message),
+          ...(pipelineRes.error.httpStatus !== undefined
+            ? { httpStatus: pipelineRes.error.httpStatus }
+            : {}),
         },
       };
     } else {
@@ -506,6 +509,7 @@ export async function probe(payload?: unknown, context?: unknown): Promise<strin
         counts: pipelineRes.value.report.counts,
         truncated: pipelineRes.value.truncated,
         changes,
+        diagnostics: pipelineRes.value.diagnostics,
       };
     }
   } catch {

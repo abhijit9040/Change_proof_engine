@@ -36,9 +36,19 @@ export type RawChangeInput = {
   graphOk?: boolean;
 };
 
+export const PRE_APPROVAL_STATUSES: readonly string[] = [
+  'To Do',
+  'Backlog',
+  'In Progress',
+  'In Review',
+  'Reopened',
+];
+export const POST_APPROVAL_STATUSES: readonly string[] = ['Done'];
+
 export type CollectResult = {
   record: ChangeRecord;
   notes: string[];
+  statusTransitions: string[];
 };
 
 type StatusTransition = {
@@ -81,6 +91,11 @@ function extractAuthor(
   };
 }
 
+function matchesStatusList(status: string, list: readonly string[]): boolean {
+  const normalized = status.trim().toLowerCase();
+  return list.some((candidate) => candidate.trim().toLowerCase() === normalized);
+}
+
 function extractApprovalFromChangelog(
   changelog: NonNullable<RawChangeInput['changelog']>,
 ): {
@@ -89,6 +104,7 @@ function extractApprovalFromChangelog(
   approverName?: string;
   approvalTransition?: { from: string; to: string };
   notes: string[];
+  statusTransitions: string[];
 } {
   const transitions: StatusTransition[] = [];
   const notes: string[] = [];
@@ -127,26 +143,39 @@ function extractApprovalFromChangelog(
     return a.itemIndex - b.itemIndex;
   });
 
+  const statusTransitions = transitions.map((t) => `${t.from}>${t.to}`);
+
   let latestApproval: StatusTransition | null = null;
   let revokedTarget: string | null = null;
+  let postApprovalNote: string | null = null;
 
   for (const t of transitions) {
     if (isApprovedStatus(t.to)) {
       latestApproval = t;
       revokedTarget = null;
+      postApprovalNote = null;
     } else if (latestApproval !== null) {
-      latestApproval = null;
-      revokedTarget = t.to;
+      if (matchesStatusList(t.to, PRE_APPROVAL_STATUSES)) {
+        latestApproval = null;
+        revokedTarget = t.to;
+        postApprovalNote = null;
+      } else if (!matchesStatusList(t.to, POST_APPROVAL_STATUSES)) {
+        postApprovalNote = `status changed after approval: ${t.to}`;
+      }
     }
   }
 
   if (revokedTarget !== null) {
     notes.push(`approval revoked by later transition to ${revokedTarget}`);
-    return { notes };
+    return { notes, statusTransitions };
+  }
+
+  if (postApprovalNote !== null) {
+    notes.push(postApprovalNote);
   }
 
   if (!latestApproval) {
-    return { notes };
+    return { notes, statusTransitions };
   }
 
   return {
@@ -162,6 +191,7 @@ function extractApprovalFromChangelog(
       to: latestApproval.to,
     },
     notes,
+    statusTransitions,
   };
 }
 
@@ -178,7 +208,7 @@ export function collectChange(input: RawChangeInput): CollectResult {
   const approval =
     changelogOk && input.changelog !== null
       ? extractApprovalFromChangelog(input.changelog)
-      : { notes: [] };
+      : { notes: [], statusTransitions: [] };
 
   const linkedIssues: LinkedIssue[] = input.linkedIssues
     ? input.linkedIssues.map((li) => ({
@@ -213,5 +243,6 @@ export function collectChange(input: RawChangeInput): CollectResult {
   return {
     record,
     notes: approval.notes,
+    statusTransitions: approval.statusTransitions,
   };
 }

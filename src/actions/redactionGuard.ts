@@ -11,14 +11,15 @@ export type RedactionViolation = {
   pattern: RedactionPattern;
 };
 
+const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const HEX_ACCOUNT_ID_RE = /\b[0-9a-f]{24,}\b/i;
 const COLON_ACCOUNT_ID_RE = /\b[0-9a-z]{4,}:[0-9a-z-]{8,}\b/i;
 
-function detectPattern(value: string, forbidAccountIdSubstring: boolean): RedactionPattern | null {
-  if (value.includes('@')) return 'at_sign';
+function detectPattern(value: string, strictPipeline: boolean): RedactionPattern | null {
+  if (strictPipeline ? value.includes('@') : EMAIL_RE.test(value)) return 'at_sign';
   if (UUID_RE.test(value)) return 'uuid';
-  if (forbidAccountIdSubstring && value.includes('accountId')) return 'account_id';
+  if (strictPipeline && value.includes('accountId')) return 'account_id';
   if (HEX_ACCOUNT_ID_RE.test(value) || COLON_ACCOUNT_ID_RE.test(value)) return 'account_id';
   return null;
 }

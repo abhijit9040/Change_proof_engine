@@ -2,6 +2,7 @@ import { evaluateRelease } from '../engine/evaluate';
 import type { ReleaseContext, ReleaseReport } from '../engine/types';
 import { collectChange, type RawChangeInput } from './collector';
 import {
+  buildRedactedLinkedBatchPaths,
   CHANGELOG_CONCURRENCY,
   fetchChangelog,
   fetchLinkedIssueDetails,
@@ -13,11 +14,36 @@ import {
   type JiraRequester,
   type LinkedIssueDetail,
 } from './jira';
-import type { AdapterResult } from './types';
+import type { AdapterError, AdapterResult } from './types';
 
 export type CheckReleaseParams = {
   projectKey: string;
   versionName: string;
+};
+
+export type SourceDiagnostic = {
+  state: 'ok' | 'failed';
+  errorCode?: string;
+  httpStatus?: number | null;
+};
+
+export type ChangeDiagnostics = {
+  sources: {
+    issue: SourceDiagnostic;
+    changelog: SourceDiagnostic;
+    links: SourceDiagnostic;
+  };
+  changelogPagesFetched: number;
+  statusItemsCount: number;
+  statusTransitions: string[];
+  collectorNotes: string[];
+  issuelinksCount: number;
+  linkedKeysCount: number;
+};
+
+export type CheckReleaseDiagnostics = {
+  linkedBatchRequestPaths: string[];
+  changes: Record<string, ChangeDiagnostics>;
 };
 
 export type CheckReleaseOutcome = {
@@ -25,6 +51,7 @@ export type CheckReleaseOutcome = {
   ctx: ReleaseContext;
   truncated: boolean;
   notes: string[];
+  diagnostics: CheckReleaseDiagnostics;
 };
 
 async function mapWithConcurrency<T, R>(
@@ -97,18 +124,17 @@ export async function checkReleaseForProject(
 
   const { issues, truncated } = searchRes.value;
   const allLinkedKeys = issues.flatMap((issue) => issue.linkedIssueKeys);
+  const linkedBatchRequestPaths = buildRedactedLinkedBatchPaths(allLinkedKeys);
   const linkedDetailsRes = await fetchLinkedIssueDetails(requester, allLinkedKeys, options);
   const linkedDetailsMap: Record<string, LinkedIssueDetail> | null = linkedDetailsRes.ok
     ? linkedDetailsRes.value
     : null;
 
-  const changelogs = await mapWithConcurrency(
+  const changelogResults = await mapWithConcurrency(
     issues,
     CHANGELOG_CONCURRENCY,
-    async (issue): Promise<JiraChangelog | null> => {
-      const clRes = await fetchChangelog(requester, issue.key, options);
-      return clRes.ok ? clRes.value : null;
-    },
+    async (issue): Promise<AdapterResult<JiraChangelog>> =>
+      fetchChangelog(requester, issue.key, options),
   );
 
   const collectorNotes: string[] = [];
@@ -116,13 +142,25 @@ export async function checkReleaseForProject(
     collectorNotes.push(`linked issue lookup failed: ${linkedDetailsRes.error.code}`);
   }
 
+  const changeDiagnostics: Record<string, ChangeDiagnostics> = {};
+
   const records = issues.map((issue, idx) => {
     let linkedIssues: RawChangeInput['linkedIssues'];
+    let linksDiag: SourceDiagnostic;
     if (issue.linkedIssueKeys.length === 0) {
       linkedIssues = [];
+      linksDiag = { state: 'ok' };
     } else if (linkedDetailsMap === null) {
       linkedIssues = null;
+      const err: AdapterError | undefined = linkedDetailsRes.ok
+        ? undefined
+        : linkedDetailsRes.error;
+      linksDiag = {
+        state: 'failed',
+        ...(err ? { errorCode: err.code, httpStatus: err.httpStatus ?? null } : {}),
+      };
     } else {
+      linksDiag = { state: 'ok' };
       linkedIssues = issue.linkedIssueKeys.map((key) => {
         const detail = linkedDetailsMap[key];
         return detail
@@ -135,6 +173,16 @@ export async function checkReleaseForProject(
       });
     }
 
+    const clRes = changelogResults[idx];
+    const changelog = clRes.ok ? clRes.value : null;
+    const changelogDiag: SourceDiagnostic = clRes.ok
+      ? { state: 'ok' }
+      : {
+          state: 'failed',
+          errorCode: clRes.error.code,
+          httpStatus: clRes.error.httpStatus ?? null,
+        };
+
     const rawInput: RawChangeInput = {
       issue: {
         key: issue.key,
@@ -144,7 +192,7 @@ export async function checkReleaseForProject(
           reporter: issue.reporter,
         },
       },
-      changelog: changelogs[idx],
+      changelog,
       linkedIssues,
     };
 
@@ -152,6 +200,28 @@ export async function checkReleaseForProject(
     for (const note of collected.notes) {
       collectorNotes.push(`${issue.key}: ${note}`);
     }
+
+    const statusItemsCount = changelog
+      ? changelog.values.reduce(
+          (sum, entry) => sum + entry.items.filter((item) => item.field === 'status').length,
+          0,
+        )
+      : 0;
+
+    changeDiagnostics[issue.key] = {
+      sources: {
+        issue: { state: 'ok' },
+        changelog: changelogDiag,
+        links: linksDiag,
+      },
+      changelogPagesFetched: changelog?.pagesFetched ?? 0,
+      statusItemsCount,
+      statusTransitions: collected.statusTransitions,
+      collectorNotes: [...collected.notes],
+      issuelinksCount: issue.issuelinksCount,
+      linkedKeysCount: issue.linkedIssueKeys.length,
+    };
+
     return collected.record;
   });
 
@@ -175,6 +245,10 @@ export async function checkReleaseForProject(
       ctx,
       truncated,
       notes,
+      diagnostics: {
+        linkedBatchRequestPaths,
+        changes: changeDiagnostics,
+      },
     },
   };
 }

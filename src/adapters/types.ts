@@ -1,6 +1,7 @@
 export type AdapterError = {
   code: string;
   message: string;
+  httpStatus?: number;
 };
 
 export type AdapterResult<T> =

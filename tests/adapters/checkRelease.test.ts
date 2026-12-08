@@ -75,6 +75,21 @@ describe('checkReleaseForProject', () => {
     assert.equal(res.value.report.matrix['CPDEM-1'].REVIEWER.status, 'pass');
     assert.equal(res.value.report.matrix['CPDEM-1'].TESTS.status, 'pass');
     assert.equal(res.value.report.matrix['CPDEM-1'].ORDER.status, 'pass');
+
+    // Verify per-change diagnostics (shapes/states/transitions only, no IDs or emails)
+    const diag = res.value.diagnostics.changes['CPDEM-1'];
+    assert.equal(diag.sources.issue.state, 'ok');
+    assert.equal(diag.sources.changelog.state, 'ok');
+    assert.equal(diag.sources.links.state, 'ok');
+    assert.equal(diag.changelogPagesFetched, 2);
+    assert.equal(diag.statusItemsCount, 2);
+    assert.deepEqual(diag.statusTransitions, ['To Do>In Review', 'In Review>Approved']);
+    assert.equal(diag.issuelinksCount, 1);
+    assert.equal(diag.linkedKeysCount, 1);
+    assert.equal(res.value.diagnostics.linkedBatchRequestPaths.length, 1);
+    assert.ok(res.value.diagnostics.linkedBatchRequestPaths[0].includes('%3CKEY_1%3E'));
+    assert.equal(res.value.diagnostics.linkedBatchRequestPaths[0].includes('CPDEM-2'), false);
+    assert.ok(res.value.diagnostics.linkedBatchRequestPaths[0].includes('%20'));
   });
 
   it('evaluates self-approved issue as REVIEWER=fail', async () => {
@@ -190,6 +205,9 @@ describe('checkReleaseForProject', () => {
     assert.equal(res.value.report.ready, false);
     assert.equal(res.value.report.matrix['CPDEM-1'].TESTS.status, 'unknown');
     assert.equal(res.value.report.matrix['CPDEM-1'].APPROVAL.status, 'pass');
+    assert.equal(res.value.diagnostics.changes['CPDEM-1'].sources.links.state, 'failed');
+    assert.equal(res.value.diagnostics.changes['CPDEM-1'].sources.links.errorCode, 'http_error');
+    assert.equal(res.value.diagnostics.changes['CPDEM-1'].sources.links.httpStatus, 500);
   });
 
   it('returns ready=false on empty release and marks ready=false when truncated at 50', async () => {

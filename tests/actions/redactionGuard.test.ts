@@ -126,4 +126,40 @@ describe('guardProbeSections', () => {
       pattern: 'account_id',
     });
   });
+
+  it('allows GraphQL classification strings with @ in calls while blocking real emails in calls and any @ in pipeline', () => {
+    const guarded = guardProbeSections({
+      calls: [
+        {
+          name: 'f_teamwork_graph_attempt1',
+          graphqlErrors: [{ message: 'Validation error of type FieldUndefined@[jiraWorkItem]', classification: 'ValidationError' }],
+        },
+      ],
+      pipeline: {
+        ok: true,
+        note: 'FieldUndefined@[jiraWorkItem]',
+      },
+    });
+
+    assert.deepEqual(guarded.calls, [
+      {
+        name: 'f_teamwork_graph_attempt1',
+        graphqlErrors: [{ message: 'Validation error of type FieldUndefined@[jiraWorkItem]', classification: 'ValidationError' }],
+      },
+    ]);
+    assert.deepEqual(guarded.pipeline, {
+      redacted: true,
+      jsonPath: 'pipeline.note',
+      pattern: 'at_sign',
+    });
+
+    const emailInCalls = guardProbeSections({
+      calls: [{ message: 'contact alice@example.com for access' }],
+    });
+    assert.deepEqual(emailInCalls.calls, {
+      redacted: true,
+      jsonPath: 'calls[0].message',
+      pattern: 'at_sign',
+    });
+  });
 });

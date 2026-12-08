@@ -208,8 +208,8 @@ describe('jira adapter', () => {
     }
     assert.equal(called, 0, 'Hostile keys must never reach requester');
 
-    const hostileVersion = 'v 1.0 &evil=1 #frag ?q=2 ../up %0A \n "OR\\1 café 🚀';
-    const hostileToken = 'tok&evil=1#frag?x=../%0A café 🚀';
+    const hostileVersion = 'v(1,0) &evil=1 #frag ?q=2 %25 ../up %0A \n "OR\\1 café 🚀';
+    const hostileToken = 'tok(1,2)&evil=1#frag?x=%25/../%0A café 🚀';
     const seenPaths: string[] = [];
 
     const requester: JiraRequester = async (path) => {

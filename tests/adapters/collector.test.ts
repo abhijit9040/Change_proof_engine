@@ -293,6 +293,121 @@ describe('collectChange', () => {
     assert.deepEqual(record.approvalTransition, { from: 'In Review', to: 'Approved' });
   });
 
+  it('keeps approval when transitioning Approved -> Done', () => {
+    const { record, notes } = collectChange({
+      issue: {
+        key: 'CPDEM-100',
+        fields: { assignee: { accountId: 'acc-author-1' } },
+      },
+      changelog: {
+        complete: true,
+        values: [
+          {
+            created: '2026-12-05T09:00:00.000+0000',
+            author: { accountId: 'acc-author-1' },
+            items: [{ field: 'status', fromString: 'To Do', toString: 'In Review' }],
+          },
+          {
+            created: '2026-12-06T10:00:00.000+0000',
+            author: { accountId: 'acc-approver-2' },
+            items: [{ field: 'status', fromString: 'In Review', toString: 'Approved' }],
+          },
+          {
+            created: '2026-12-07T10:00:00.000+0000',
+            author: { accountId: 'acc-author-1' },
+            items: [{ field: 'status', fromString: 'Approved', toString: 'Done' }],
+          },
+        ],
+      },
+      linkedIssues: [],
+    });
+
+    assert.deepEqual(notes, []);
+    assert.equal(record.approvedAt, '2026-12-06T10:00:00.000+0000');
+    assert.equal(record.approverAccountId, 'acc-approver-2');
+    assert.deepEqual(record.approvalTransition, { from: 'In Review', to: 'Approved' });
+  });
+
+  it('keeps approval and adds note on unknown later status after approval', () => {
+    const { record, notes } = collectChange({
+      issue: {
+        key: 'CPDEM-101',
+        fields: { assignee: { accountId: 'acc-author-1' } },
+      },
+      changelog: {
+        complete: true,
+        values: [
+          {
+            created: '2026-12-06T10:00:00.000+0000',
+            author: { accountId: 'acc-approver-2' },
+            items: [{ field: 'status', fromString: 'In Review', toString: 'Approved' }],
+          },
+          {
+            created: '2026-12-07T10:00:00.000+0000',
+            author: { accountId: 'acc-author-1' },
+            items: [{ field: 'status', fromString: 'Approved', toString: 'Ready for Deploy' }],
+          },
+        ],
+      },
+      linkedIssues: [],
+    });
+
+    assert.equal(record.approvedAt, '2026-12-06T10:00:00.000+0000');
+    assert.equal(record.approverAccountId, 'acc-approver-2');
+    assert.ok(notes.includes('status changed after approval: Ready for Deploy'));
+  });
+
+  it('revokes approval when transitioning to a pre-approval status (trimmed, case-insensitive)', () => {
+    const reopenedTrimmed = collectChange({
+      issue: { key: 'CPDEM-102', fields: { assignee: { accountId: 'a1' } } },
+      changelog: {
+        complete: true,
+        values: [
+          {
+            created: '2026-12-06T10:00:00.000Z',
+            author: { accountId: 'approver-1' },
+            items: [{ field: 'status', fromString: 'In Review', toString: 'Approved' }],
+          },
+          {
+            created: '2026-12-07T10:00:00.000Z',
+            author: { accountId: 'a1' },
+            items: [{ field: 'status', fromString: 'Approved', toString: ' reopened ' }],
+          },
+        ],
+      },
+      linkedIssues: [],
+    });
+    assert.equal(reopenedTrimmed.record.approvedAt, undefined);
+    assert.ok(
+      reopenedTrimmed.notes.includes('approval revoked by later transition to  reopened '),
+    );
+  });
+
+  it('picks latest approval across two consecutive approvals', () => {
+    const { record, notes } = collectChange({
+      issue: { key: 'CPDEM-103', fields: { assignee: { accountId: 'a1' } } },
+      changelog: {
+        complete: true,
+        values: [
+          {
+            created: '2026-12-05T10:00:00.000Z',
+            author: { accountId: 'approver-first' },
+            items: [{ field: 'status', fromString: 'In Review', toString: 'Approved' }],
+          },
+          {
+            created: '2026-12-06T10:00:00.000Z',
+            author: { accountId: 'approver-second' },
+            items: [{ field: 'status', fromString: 'Approved', toString: 'Approved' }],
+          },
+        ],
+      },
+      linkedIssues: [],
+    });
+    assert.deepEqual(notes, []);
+    assert.equal(record.approverAccountId, 'approver-second');
+    assert.equal(record.approvedAt, '2026-12-06T10:00:00.000Z');
+  });
+
   it('feeds collector output end-to-end into evaluateRelease', () => {
     const clean = collectChange(rawCleanChange).record;
     const selfApproved = collectChange(rawSelfApprovedChange).record;
