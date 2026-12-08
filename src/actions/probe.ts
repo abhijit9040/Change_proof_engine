@@ -1,4 +1,4 @@
-// TEMPORARY: Phase 0.5 live probe and bundler canary. Remove after verifying live site shapes.
+// TEMPORARY: Phase 0.5 live probe v2 and bundler canary. Remove after verifying live site shapes.
 import api, { getAppContext, route, type APIResponse } from '@forge/api';
 import { collectChange } from '../adapters/collector';
 import { evaluateRelease } from '../engine/evaluate';
@@ -18,11 +18,19 @@ type ObjectShapeNode = {
 
 type ShapeNode = string | ArrayShapeNode | ObjectShapeNode;
 
+type GraphQLErrorSummary = {
+  message: string;
+  classification: string | null;
+};
+
 type ProbeCallRecord = {
   name: string;
   ok: boolean;
   httpStatus: number | null;
   shape: ShapeNode;
+  errorMessages?: string[];
+  operationName?: string;
+  graphqlErrors?: GraphQLErrorSummary[];
 };
 
 function isArrayShape(node: ShapeNode): node is ArrayShapeNode {
@@ -90,6 +98,38 @@ function summarizeShape(value: unknown, depth = 0): ShapeNode {
     out[key] = summarizeShape((value as Record<string, unknown>)[key], depth + 1);
   }
   return out;
+}
+
+function redactSensitiveText(text: string): string {
+  return text
+    .replace(/ari:cloud:[a-z0-9-]+:[^:\s"']*:[^\s"']+/gi, '<ARI>')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<EMAIL>')
+    .replace(/https?:\/\/[^\s"']+/gi, '<URL>')
+    .replace(/\b[0-9a-f]{6}:[0-9a-f-]{10,}\b/gi, '<ACCOUNT_ID>')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<UUID>')
+    .replace(/\b\d{4,}\b/g, '<ID>');
+}
+
+function extractGraphQLErrors(parsed: unknown): GraphQLErrorSummary[] {
+  if (!parsed || typeof parsed !== 'object') return [];
+  const errors = (parsed as { errors?: unknown }).errors;
+  if (!Array.isArray(errors)) return [];
+
+  return errors.map((item) => {
+    const e = item as { message?: unknown; extensions?: { classification?: unknown } };
+    const message =
+      typeof e?.message === 'string' ? redactSensitiveText(e.message) : 'non-string error message';
+    const classification =
+      typeof e?.extensions?.classification === 'string' ? e.extensions.classification : null;
+    return { message, classification };
+  });
+}
+
+function extractErrorMessages(parsed: unknown): string[] | undefined {
+  if (!parsed || typeof parsed !== 'object') return undefined;
+  const msgs = (parsed as { errorMessages?: unknown }).errorMessages;
+  if (!Array.isArray(msgs) || msgs.length === 0) return undefined;
+  return msgs.filter((m): m is string => typeof m === 'string').map(redactSensitiveText);
 }
 
 async function readResponseShape(response: APIResponse): Promise<{
@@ -182,10 +222,7 @@ function runBundlerCanary(): {
   };
 }
 
-function resolveCloudId(
-  payload: unknown,
-  context: unknown,
-): string | undefined {
+function resolveCloudId(payload: unknown, context: unknown): string | undefined {
   const fromApp = getAppContext().installation?.contexts?.[0]?.cloudId;
   if (typeof fromApp === 'string' && fromApp.length > 0) return fromApp;
 
@@ -202,38 +239,50 @@ function resolveCloudId(
   return undefined;
 }
 
+function summarizeFixVersions(searchIssues: Array<Record<string, unknown>>): {
+  issuesChecked: number;
+  issuesWithFixVersions: number;
+  status: string;
+  elementShape: ShapeNode;
+} {
+  const allFixVersions: unknown[] = [];
+  let issuesWithFixVersions = 0;
+
+  for (const issue of searchIssues) {
+    const fields = issue.fields as { fixVersions?: unknown } | undefined;
+    if (Array.isArray(fields?.fixVersions) && fields.fixVersions.length > 0) {
+      issuesWithFixVersions += 1;
+      allFixVersions.push(...fields.fixVersions);
+    }
+  }
+
+  if (allFixVersions.length === 0) {
+    return {
+      issuesChecked: searchIssues.length,
+      issuesWithFixVersions: 0,
+      status: 'no issue has a fix version yet',
+      elementShape: 'none',
+    };
+  }
+
+  const merged = summarizeShape(allFixVersions);
+  const elementShape = isArrayShape(merged) ? merged.elementShape : 'none';
+  return {
+    issuesChecked: searchIssues.length,
+    issuesWithFixVersions,
+    status: 'present',
+    elementShape,
+  };
+}
+
 /**
- * TEMPORARY Phase 0.5 live probe Rovo action handler.
- * All calls execute as the signed-in user and emit field shapes only (no values/PII).
+ * TEMPORARY Phase 0.5 live probe v2 Rovo action handler.
+ * All calls execute as the signed-in user and emit shapes/redacted diagnostics only.
  */
 export async function probe(payload?: unknown, context?: unknown): Promise<string> {
   const calls: ProbeCallRecord[] = [];
 
-  // a1. Project metadata
-  const projectRes = await runCall('a1_project', () =>
-    api.asUser().requestJira(route`/rest/api/3/project/${PROBE_PROJECT_KEY}`, {
-      headers: { Accept: 'application/json' },
-    }),
-  );
-  calls.push(projectRes.record);
-
-  // a2. Project statuses
-  const statusesRes = await runCall('a2_project_statuses', () =>
-    api.asUser().requestJira(route`/rest/api/3/project/${PROBE_PROJECT_KEY}/statuses`, {
-      headers: { Accept: 'application/json' },
-    }),
-  );
-  calls.push(statusesRes.record);
-
-  // b. Project versions (check released and releaseDate shape)
-  const versionsRes = await runCall('b_project_versions', () =>
-    api.asUser().requestJira(route`/rest/api/3/project/${PROBE_PROJECT_KEY}/versions`, {
-      headers: { Accept: 'application/json' },
-    }),
-  );
-  calls.push(versionsRes.record);
-
-  // c. Enhanced JQL search with collector-required fields
+  // c. Enhanced JQL search first so we can derive the real project-key prefix from issues[0].key
   const jql = `project = ${PROBE_PROJECT_KEY} ORDER BY created ASC`;
   const searchFields = 'summary,assignee,reporter,labels,status,fixVersions,issuelinks';
   const searchRes = await runCall('c_jql_search', () =>
@@ -256,6 +305,41 @@ export async function probe(payload?: unknown, context?: unknown): Promise<strin
   const firstIssue = searchIssues[0];
   const firstIssueKey = typeof firstIssue?.key === 'string' ? firstIssue.key : undefined;
   const firstIssueId = typeof firstIssue?.id === 'string' ? firstIssue.id : undefined;
+  const derivedProjectKey =
+    firstIssueKey && firstIssueKey.includes('-')
+      ? firstIssueKey.split('-')[0]
+      : PROBE_PROJECT_KEY;
+
+  const fixVersionsSummary = summarizeFixVersions(searchIssues);
+
+  // a1. Project metadata (using derivedProjectKey)
+  const projectRes = await runCall('a1_project', () =>
+    api.asUser().requestJira(route`/rest/api/3/project/${derivedProjectKey}`, {
+      headers: { Accept: 'application/json' },
+    }),
+  );
+  const a1ErrorMessages =
+    projectRes.record.httpStatus === 404 ? extractErrorMessages(projectRes.parsed) : undefined;
+  calls.push({
+    ...projectRes.record,
+    ...(a1ErrorMessages !== undefined ? { errorMessages: a1ErrorMessages } : {}),
+  });
+
+  // a2. Project statuses (using derivedProjectKey)
+  const statusesRes = await runCall('a2_project_statuses', () =>
+    api.asUser().requestJira(route`/rest/api/3/project/${derivedProjectKey}/statuses`, {
+      headers: { Accept: 'application/json' },
+    }),
+  );
+  calls.push(statusesRes.record);
+
+  // b. Project versions (using derivedProjectKey)
+  const versionsRes = await runCall('b_project_versions', () =>
+    api.asUser().requestJira(route`/rest/api/3/project/${derivedProjectKey}/versions`, {
+      headers: { Accept: 'application/json' },
+    }),
+  );
+  calls.push(versionsRes.record);
 
   // d. Changelog of the first issue from (c)
   if (firstIssueKey) {
@@ -326,47 +410,50 @@ export async function probe(payload?: unknown, context?: unknown): Promise<strin
   const cloudId = resolveCloudId(payload, context);
   if (cloudId && firstIssueId) {
     const issueAri = `ari:cloud:jira:${cloudId}:issue/${firstIssueId}`;
-    const fullQuery = `
-      query ProbeJiraWorkItem($id: ID!) {
+    // Documented jiraWorkItem direct object query adapted without assignee (only read:graph:issue:jira scope)
+    const op1Name = 'ProbeJiraWorkItem';
+    const jiraWorkItemQuery = `
+      query ${op1Name}($id: ID!) {
         jiraWorkItem(id: $id) {
           id
-          key
-          summary
+          title
           status {
             name
           }
+          createdAt
         }
       }
     `;
     const attempt1 = await runCall('f_teamwork_graph_attempt1', () =>
-      api.asUser().requestTeamworkGraph(fullQuery, { id: issueAri }),
+      api.asUser().requestTeamworkGraph(jiraWorkItemQuery, { id: issueAri }, op1Name),
     );
-    const attempt1GraphErrors =
-      attempt1.parsed &&
-      typeof attempt1.parsed === 'object' &&
-      Array.isArray((attempt1.parsed as { errors?: unknown[] }).errors) &&
-      (attempt1.parsed as { errors: unknown[] }).errors.length > 0;
+    const attempt1Errors = extractGraphQLErrors(attempt1.parsed);
+    const attempt1Ok = attempt1.record.ok && attempt1Errors.length === 0;
+    calls.push({
+      ...attempt1.record,
+      ok: attempt1Ok,
+      operationName: op1Name,
+      ...(attempt1Errors.length > 0 ? { graphqlErrors: attempt1Errors } : {}),
+    });
 
-    if (attempt1.record.ok && !attempt1GraphErrors) {
-      calls.push(attempt1.record);
-    } else {
-      calls.push({ ...attempt1.record, ok: false });
-      const minimalQuery = `
-        query ProbeJiraWorkItemMinimal($id: ID!) {
-          jiraWorkItem(id: $id) {
-            id
-          }
+    if (!attempt1Ok) {
+      // Documented echo connectivity query to separate schema/ARI failure from endpoint/auth failure
+      const op2Name = 'ProbeTeamworkGraphEcho';
+      const echoQuery = `
+        query ${op2Name} {
+          echo(myString: "probe")
         }
       `;
       const attempt2 = await runCall('f_teamwork_graph_attempt2', () =>
-        api.asUser().requestTeamworkGraph(minimalQuery, { id: issueAri }),
+        api.asUser().requestTeamworkGraph(echoQuery, undefined, op2Name),
       );
-      const attempt2GraphErrors =
-        attempt2.parsed &&
-        typeof attempt2.parsed === 'object' &&
-        Array.isArray((attempt2.parsed as { errors?: unknown[] }).errors) &&
-        (attempt2.parsed as { errors: unknown[] }).errors.length > 0;
-      calls.push({ ...attempt2.record, ok: attempt2.record.ok && !attempt2GraphErrors });
+      const attempt2Errors = extractGraphQLErrors(attempt2.parsed);
+      calls.push({
+        ...attempt2.record,
+        ok: attempt2.record.ok && attempt2Errors.length === 0,
+        operationName: op2Name,
+        ...(attempt2Errors.length > 0 ? { graphqlErrors: attempt2Errors } : {}),
+      });
     }
   } else {
     calls.push({
@@ -388,6 +475,9 @@ export async function probe(payload?: unknown, context?: unknown): Promise<strin
     env: {
       nodeVersion: process.version,
     },
+    jqlUsed: jql,
+    derivedProjectKey,
+    fixVersionsSummary,
     canary,
     calls,
   };
