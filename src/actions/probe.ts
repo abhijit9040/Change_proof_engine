@@ -5,6 +5,7 @@ import { collectChange } from '../adapters/collector';
 import { createForgeJiraRequester } from '../adapters/forgeJira';
 import { DEFAULT_PROJECT_KEY } from '../adapters/jira';
 import { evaluateRelease } from '../engine/evaluate';
+import { guardProbeSections } from './redactionGuard';
 
 const PROBE_PROJECT_KEY = DEFAULT_PROJECT_KEY;
 const MAX_SHAPE_DEPTH = 6;
@@ -511,22 +512,7 @@ export async function probe(payload?: unknown, context?: unknown): Promise<strin
     pipeline = { ok: false, error: { code: 'unexpected_error', message: 'pipeline check threw' } };
   }
 
-  const pipelineSerialized = JSON.stringify(pipeline);
-  const uuidRe = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
-  if (
-    pipelineSerialized.includes('@') ||
-    pipelineSerialized.includes('accountId') ||
-    uuidRe.test(pipelineSerialized)
-  ) {
-    const errJson = JSON.stringify({
-      error: 'redaction_guard_triggered',
-      message: 'pipeline output matched forbidden pattern (@, accountId, or UUID)',
-    });
-    console.log(errJson);
-    return errJson;
-  }
-
-  const output = {
+  const rawOutput = {
     env: {
       nodeVersion: process.version,
     },
@@ -538,16 +524,8 @@ export async function probe(payload?: unknown, context?: unknown): Promise<strin
     calls,
   };
 
-  const jsonString = JSON.stringify(output);
-  if (jsonString.includes('@') || uuidRe.test(jsonString)) {
-    const errJson = JSON.stringify({
-      error: 'redaction_guard_triggered',
-      message: 'probe output matched forbidden pattern (@ or UUID)',
-    });
-    console.log(errJson);
-    return errJson;
-  }
-
+  const guardedOutput = guardProbeSections(rawOutput);
+  const jsonString = JSON.stringify(guardedOutput);
   console.log(jsonString);
   return jsonString;
 }
