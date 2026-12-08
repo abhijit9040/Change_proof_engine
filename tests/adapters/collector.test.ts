@@ -408,6 +408,36 @@ describe('collectChange', () => {
     assert.equal(record.approvedAt, '2026-12-06T10:00:00.000Z');
   });
 
+  it('handles changelog items with null to/toString without crashing or counting as approval', () => {
+    const { record, notes } = collectChange({
+      issue: {
+        key: 'CPDEM-104',
+        fields: { assignee: { accountId: 'acc-author-1' } },
+      },
+      changelog: {
+        complete: true,
+        values: [
+          {
+            created: '2026-12-06T09:00:00.000Z',
+            author: { accountId: 'acc-author-1' },
+            items: [{ field: 'assignee', fromString: 'Alice', toString: null }],
+          },
+          {
+            created: '2026-12-06T10:00:00.000Z',
+            author: { accountId: 'acc-approver-2' },
+            items: [{ field: 'status', fromString: 'In Review', toString: null }],
+          },
+        ],
+      },
+      linkedIssues: [],
+    });
+
+    assert.deepEqual(notes, []);
+    assert.equal(record.approvedAt, undefined);
+    assert.equal(record.approverAccountId, undefined);
+    assert.equal(record.approvalTransition, undefined);
+  });
+
   it('feeds collector output end-to-end into evaluateRelease', () => {
     const clean = collectChange(rawCleanChange).record;
     const selfApproved = collectChange(rawSelfApprovedChange).record;
