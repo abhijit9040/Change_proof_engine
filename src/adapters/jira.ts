@@ -56,6 +56,14 @@ export type LinkedIssueDetail = {
   statusCategoryKey?: string;
 };
 
+export type LinkedLookupDiagnostics = {
+  requestedCount: number;
+  returnedCount: number;
+  nextPageTokenPresent: boolean;
+  isLast: boolean | null;
+  missingCount: number;
+};
+
 function buildQueryPath(basePath: string, params: Record<string, string>): string {
   const query = Object.entries(params)
     .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
@@ -504,13 +512,59 @@ export async function fetchChangelog(
   }
 }
 
-export function buildLinkedIssueBatchPath(keys: readonly string[]): string {
+export async function listProjectStatusNames(
+  requester: JiraRequester,
+  projectKey: string,
+  options?: JiraAdapterOptions,
+): Promise<AdapterResult<string[]>> {
+  const validKey = validateProjectKey(projectKey);
+  if (!validKey.ok) return validKey;
+
+  const res = await requestJson(
+    requester,
+    `/rest/api/3/project/${encodeURIComponent(validKey.value)}/statuses`,
+    options,
+  );
+  if (!res.ok) return res;
+
+  if (!Array.isArray(res.value)) {
+    return {
+      ok: false,
+      error: { code: 'invalid_shape', message: 'Expected array from project statuses endpoint' },
+    };
+  }
+
+  const names = new Set<string>();
+  for (const issueTypeEntry of res.value) {
+    if (!issueTypeEntry || typeof issueTypeEntry !== 'object') continue;
+    const statuses = (issueTypeEntry as { statuses?: unknown }).statuses;
+    if (!Array.isArray(statuses)) continue;
+    for (const statusEntry of statuses) {
+      if (!statusEntry || typeof statusEntry !== 'object') continue;
+      const name = (statusEntry as { name?: unknown }).name;
+      if (typeof name === 'string' && name.trim().length > 0) {
+        names.add(name);
+      }
+    }
+  }
+
+  return { ok: true, value: [...names] };
+}
+
+export function buildLinkedIssueBatchPath(
+  keys: readonly string[],
+  nextPageToken?: string,
+): string {
   const jql = `key in (${keys.map((k) => `"${k}"`).join(',')})`;
-  return buildQueryPath('/rest/api/3/search/jql', {
+  const params: Record<string, string> = {
     jql,
     fields: 'labels,status',
-    maxResults: String(keys.length),
-  });
+    maxResults: String(MAX_LINKED_BATCH),
+  };
+  if (nextPageToken !== undefined) {
+    params.nextPageToken = nextPageToken;
+  }
+  return buildQueryPath('/rest/api/3/search/jql', params);
 }
 
 export function buildRedactedLinkedBatchPaths(keys: readonly string[]): string[] {
@@ -531,17 +585,31 @@ export function buildRedactedLinkedBatchPaths(keys: readonly string[]): string[]
   return paths;
 }
 
-export async function fetchLinkedIssueDetails(
+export async function fetchLinkedIssueDetailsDetailed(
   requester: JiraRequester,
   keys: readonly string[],
   options?: JiraAdapterOptions,
-): Promise<AdapterResult<Record<string, LinkedIssueDetail>>> {
+): Promise<{
+  result: AdapterResult<Record<string, LinkedIssueDetail>>;
+  diagnostics: LinkedLookupDiagnostics;
+}> {
   const uniqueKeys: string[] = [];
   const seen = new Set<string>();
 
   for (const key of keys) {
     const valid = validateIssueKey(key);
-    if (!valid.ok) return valid;
+    if (!valid.ok) {
+      return {
+        result: valid,
+        diagnostics: {
+          requestedCount: keys.length,
+          returnedCount: 0,
+          nextPageTokenPresent: false,
+          isLast: null,
+          missingCount: keys.length,
+        },
+      };
+    }
     if (!seen.has(valid.value)) {
       seen.add(valid.value);
       uniqueKeys.push(valid.value);
@@ -550,59 +618,144 @@ export async function fetchLinkedIssueDetails(
 
   const result: Record<string, LinkedIssueDetail> = {};
   if (uniqueKeys.length === 0) {
-    return { ok: true, value: result };
+    return {
+      result: { ok: true, value: result },
+      diagnostics: {
+        requestedCount: 0,
+        returnedCount: 0,
+        nextPageTokenPresent: false,
+        isLast: true,
+        missingCount: 0,
+      },
+    };
   }
+
+  let anyNextPageToken = false;
+  let lastIsLast: boolean | null = null;
+
+  const makeDiagnostics = (): LinkedLookupDiagnostics => {
+    const returnedCount = uniqueKeys.filter((k) => k in result).length;
+    return {
+      requestedCount: uniqueKeys.length,
+      returnedCount,
+      nextPageTokenPresent: anyNextPageToken,
+      isLast: lastIsLast,
+      missingCount: uniqueKeys.length - returnedCount,
+    };
+  };
 
   for (let i = 0; i < uniqueKeys.length; i += MAX_LINKED_BATCH) {
     const chunk = uniqueKeys.slice(i, i + MAX_LINKED_BATCH);
+    const seenTokens = new Set<string>();
+    let nextPageToken: string | undefined;
 
-    const res = await requestJson(requester, buildLinkedIssueBatchPath(chunk), options);
-    if (!res.ok) return res;
+    while (true) {
+      const res = await requestJson(
+        requester,
+        buildLinkedIssueBatchPath(chunk, nextPageToken),
+        options,
+      );
+      if (!res.ok) {
+        return { result: res, diagnostics: makeDiagnostics() };
+      }
 
-    if (!res.value || typeof res.value !== 'object') {
-      return {
-        ok: false,
-        error: { code: 'invalid_shape', message: 'Invalid linked-issues response shape' },
-      };
-    }
+      if (!res.value || typeof res.value !== 'object') {
+        return {
+          result: {
+            ok: false,
+            error: { code: 'invalid_shape', message: 'Invalid linked-issues response shape' },
+          },
+          diagnostics: makeDiagnostics(),
+        };
+      }
 
-    const page = res.value as { isLast?: unknown; issues?: unknown };
-    if (!Array.isArray(page.issues)) {
-      return {
-        ok: false,
-        error: { code: 'invalid_shape', message: 'Linked-issues response missing issues array' },
-      };
-    }
-    if (page.isLast === false) {
-      return {
-        ok: false,
-        error: {
-          code: 'incomplete_linked_lookup',
-          message: 'Linked-issues lookup returned incomplete page',
-        },
-      };
-    }
+      const page = res.value as { isLast?: unknown; nextPageToken?: unknown; issues?: unknown };
+      if (!Array.isArray(page.issues)) {
+        return {
+          result: {
+            ok: false,
+            error: { code: 'invalid_shape', message: 'Linked-issues response missing issues array' },
+          },
+          diagnostics: makeDiagnostics(),
+        };
+      }
 
-    for (const rawIssue of page.issues) {
-      if (!rawIssue || typeof rawIssue !== 'object') continue;
-      const item = rawIssue as { key?: unknown; fields?: Record<string, unknown> };
-      if (typeof item.key !== 'string') continue;
+      const token =
+        typeof page.nextPageToken === 'string' && page.nextPageToken.length > 0
+          ? page.nextPageToken
+          : undefined;
+      if (token !== undefined) {
+        anyNextPageToken = true;
+      }
+      lastIsLast = typeof page.isLast === 'boolean' ? page.isLast : null;
 
-      const f = item.fields ?? {};
-      const labels = Array.isArray(f.labels)
-        ? f.labels.filter((l): l is string => typeof l === 'string')
-        : [];
-      const status = f.status as { statusCategory?: { key?: unknown } } | undefined;
-      const statusCategoryKey =
-        typeof status?.statusCategory?.key === 'string' ? status.statusCategory.key : undefined;
+      for (const rawIssue of page.issues) {
+        if (!rawIssue || typeof rawIssue !== 'object') continue;
+        const item = rawIssue as { key?: unknown; fields?: Record<string, unknown> };
+        if (typeof item.key !== 'string') continue;
 
-      result[item.key] = {
-        key: item.key,
-        labels,
-        ...(statusCategoryKey !== undefined ? { statusCategoryKey } : {}),
-      };
+        const f = item.fields ?? {};
+        const labels = Array.isArray(f.labels)
+          ? f.labels.filter((l): l is string => typeof l === 'string')
+          : [];
+        const status = f.status as { statusCategory?: { key?: unknown } } | undefined;
+        const statusCategoryKey =
+          typeof status?.statusCategory?.key === 'string' ? status.statusCategory.key : undefined;
+
+        result[item.key] = {
+          key: item.key,
+          labels,
+          ...(statusCategoryKey !== undefined ? { statusCategoryKey } : {}),
+        };
+      }
+
+      if (page.isLast === true || !token) {
+        break;
+      }
+
+      if (seenTokens.has(token)) {
+        return {
+          result: {
+            ok: false,
+            error: {
+              code: 'incomplete_linked_lookup',
+              message: 'Linked-issues lookup repeated nextPageToken',
+            },
+          },
+          diagnostics: makeDiagnostics(),
+        };
+      }
+
+      seenTokens.add(token);
+      nextPageToken = token;
     }
   }
 
-  return { ok: true, value: result };
+  const diagnostics = makeDiagnostics();
+  if (diagnostics.missingCount > 0) {
+    return {
+      result: {
+        ok: false,
+        error: {
+          code: 'incomplete_linked_lookup',
+          message: `Linked-issues lookup missing ${diagnostics.missingCount} requested issue(s)`,
+        },
+      },
+      diagnostics,
+    };
+  }
+
+  return {
+    result: { ok: true, value: result },
+    diagnostics,
+  };
+}
+
+export async function fetchLinkedIssueDetails(
+  requester: JiraRequester,
+  keys: readonly string[],
+  options?: JiraAdapterOptions,
+): Promise<AdapterResult<Record<string, LinkedIssueDetail>>> {
+  const { result } = await fetchLinkedIssueDetailsDetailed(requester, keys, options);
+  return result;
 }

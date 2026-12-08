@@ -47,6 +47,19 @@ describe('checkReleaseForProject', () => {
       if (path === '/rest/api/3/project/CPDEM/versions') {
         return jsonRes(200, rawVersionsResponse);
       }
+      if (path === '/rest/api/3/project/CPDEM/statuses') {
+        return jsonRes(200, [
+          {
+            name: 'Task',
+            statuses: [
+              { name: 'To Do' },
+              { name: 'In Review' },
+              { name: 'Approved' },
+              { name: 'Done' },
+            ],
+          },
+        ]);
+      }
       const jqlParam = new URL(`https://example.local${path}`).searchParams.get('jql') ?? '';
       if (jqlParam.includes('fixVersion')) {
         return jsonRes(200, { isLast: true, issues: rawSearchPage1.issues });
@@ -90,6 +103,20 @@ describe('checkReleaseForProject', () => {
     assert.ok(res.value.diagnostics.linkedBatchRequestPaths[0].includes('%3CKEY_1%3E'));
     assert.equal(res.value.diagnostics.linkedBatchRequestPaths[0].includes('CPDEM-2'), false);
     assert.ok(res.value.diagnostics.linkedBatchRequestPaths[0].includes('%20'));
+    assert.deepEqual(res.value.diagnostics.linkedLookup, {
+      requestedCount: 1,
+      returnedCount: 1,
+      nextPageTokenPresent: false,
+      isLast: true,
+      missingCount: 0,
+    });
+    assert.deepEqual(res.value.diagnostics.projectStatusNames, [
+      'To Do',
+      'In Review',
+      'Approved',
+      'Done',
+    ]);
+    assert.deepEqual(res.value.diagnostics.notes, []);
   });
 
   it('evaluates self-approved issue as REVIEWER=fail', async () => {
@@ -264,6 +291,55 @@ describe('checkReleaseForProject', () => {
     assert.equal(truncRes.value.truncated, true);
     assert.equal(truncRes.value.report.ready, false);
     assert.ok(truncRes.value.report.notes.some((n) => /truncated/i.test(n)));
+  });
+
+  it('marks TESTS=unknown when linked lookup misses a requested key and notes missing Approved status in project', async () => {
+    const requester: JiraRequester = async (path) => {
+      if (path.endsWith('/versions')) return jsonRes(200, rawVersionsResponse);
+      if (path.endsWith('/statuses')) {
+        return jsonRes(200, [
+          {
+            name: 'Task',
+            statuses: [{ name: 'To Do' }, { name: 'In Review' }, { name: 'Done' }],
+          },
+        ]);
+      }
+      const jqlParam = new URL(`https://example.local${path}`).searchParams.get('jql') ?? '';
+      if (jqlParam.includes('fixVersion')) {
+        return jsonRes(200, { isLast: true, issues: rawSearchPage1.issues });
+      }
+      if (path.includes('/issue/CPDEM-1/changelog?startAt=0')) {
+        return jsonRes(200, rawChangelogPage1);
+      }
+      if (path.includes('/issue/CPDEM-1/changelog?startAt=1')) {
+        return jsonRes(200, rawChangelogPage2);
+      }
+      if (jqlParam.startsWith('key in')) {
+        // Missing CPDEM-2 (e.g. deleted or not visible to user)
+        return jsonRes(200, { isLast: true, issues: [] });
+      }
+      return jsonRes(404, {});
+    };
+
+    const res = await checkReleaseForProject(requester, {
+      projectKey: 'CPDEM',
+      versionName: 'v1.0.0',
+    });
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+    assert.equal(res.value.report.ready, false);
+    assert.equal(res.value.report.matrix['CPDEM-1'].TESTS.status, 'unknown');
+    assert.deepEqual(res.value.diagnostics.linkedLookup, {
+      requestedCount: 1,
+      returnedCount: 0,
+      nextPageTokenPresent: false,
+      isLast: true,
+      missingCount: 1,
+    });
+    assert.deepEqual(res.value.diagnostics.projectStatusNames, ['To Do', 'In Review', 'Done']);
+    assert.ok(
+      res.value.diagnostics.notes.includes("no status named 'Approved' exists in this project"),
+    );
   });
 
   it('respects concurrency limit 5 when fetching changelogs', async () => {

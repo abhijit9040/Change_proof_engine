@@ -154,7 +154,18 @@ describe('jira adapter', () => {
     const seenPaths: string[] = [];
     const requester: JiraRequester = async (path) => {
       seenPaths.push(path);
-      return jsonRes(200, rawLinkedDetailsLookup);
+      const jql = new URL(`https://example.local${path}`).searchParams.get('jql') ?? '';
+      const matchedKeys = jql.match(/CPDEM-\d+/g) ?? [];
+      return jsonRes(200, {
+        isLast: true,
+        issues: matchedKeys.map((k) => ({
+          key: k,
+          fields: {
+            labels: k === 'CPDEM-2' ? ['test-evidence'] : [],
+            status: { statusCategory: { key: 'done' } },
+          },
+        })),
+      });
     };
 
     const hostileRes = await fetchLinkedIssueDetails(requester, ['CPDEM-1', 'BAD"KEY']);
@@ -354,8 +365,13 @@ describe('jira adapter', () => {
       (await fetchLinkedIssueDetails(async () => jsonRes(200, { isLast: true }), ['CPDEM-2'])).ok,
       false,
     );
+    // Missing requested key (e.g. deleted or invisible) -> incomplete_linked_lookup
     assert.equal(
       (await fetchLinkedIssueDetails(async () => jsonRes(200, { isLast: false, issues: [] }), ['CPDEM-2'])).ok,
+      false,
+    );
+    assert.equal(
+      (await fetchLinkedIssueDetails(async () => jsonRes(200, { isLast: true, issues: [] }), ['CPDEM-2'])).ok,
       false,
     );
     const partialLinked = await fetchLinkedIssueDetails(
@@ -370,6 +386,72 @@ describe('jira adapter', () => {
     if (partialLinked.ok) {
       assert.deepEqual(partialLinked.value['CPDEM-2'].labels, ['test-evidence']);
       assert.equal(partialLinked.value['CPDEM-2'].statusCategoryKey, undefined);
+    }
+  });
+
+  it('sizes linked lookup maxResults to 50, follows nextPageToken across pages, and checks completeness', async () => {
+    // Repro: 1 requested key, page 1 returns the issue with isLast:false + nextPageToken, page 2 isLast:true
+    const seenReproPaths: string[] = [];
+    const reproRes = await fetchLinkedIssueDetails(
+      async (path) => {
+        seenReproPaths.push(path);
+        const params = new URL(`https://example.local${path}`).searchParams;
+        assert.equal(params.get('maxResults'), '50');
+        if (!params.get('nextPageToken')) {
+          return jsonRes(200, {
+            isLast: false,
+            nextPageToken: 'tok-2',
+            issues: rawLinkedDetailsLookup.issues,
+          });
+        }
+        assert.equal(params.get('nextPageToken'), 'tok-2');
+        return jsonRes(200, { isLast: true, issues: [] });
+      },
+      ['CPDEM-2'],
+    );
+    assert.equal(reproRes.ok, true);
+    assert.equal(seenReproPaths.length, 2);
+    if (reproRes.ok) {
+      assert.deepEqual(reproRes.value['CPDEM-2'].labels, ['test-evidence']);
+    }
+
+    // Complete over two pages for two keys
+    const twoPageRes = await fetchLinkedIssueDetails(
+      async (path) => {
+        const params = new URL(`https://example.local${path}`).searchParams;
+        if (!params.get('nextPageToken')) {
+          return jsonRes(200, {
+            isLast: false,
+            nextPageToken: 'p2',
+            issues: rawLinkedDetailsLookup.issues,
+          });
+        }
+        return jsonRes(200, {
+          isLast: true,
+          issues: [
+            {
+              key: 'CPDEM-3',
+              fields: { labels: ['regression'], status: { statusCategory: { key: 'new' } } },
+            },
+          ],
+        });
+      },
+      ['CPDEM-2', 'CPDEM-3'],
+    );
+    assert.equal(twoPageRes.ok, true);
+    if (twoPageRes.ok) {
+      assert.equal(Object.keys(twoPageRes.value).length, 2);
+      assert.deepEqual(twoPageRes.value['CPDEM-3'].labels, ['regression']);
+    }
+
+    // Missing key makes lookup incomplete
+    const missingKeyRes = await fetchLinkedIssueDetails(
+      async () => jsonRes(200, rawLinkedDetailsLookup),
+      ['CPDEM-2', 'CPDEM-99'],
+    );
+    assert.equal(missingKeyRes.ok, false);
+    if (!missingKeyRes.ok) {
+      assert.equal(missingKeyRes.error.code, 'incomplete_linked_lookup');
     }
   });
 

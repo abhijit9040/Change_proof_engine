@@ -1,3 +1,4 @@
+import { isApprovedStatus } from '../engine/controls';
 import { evaluateRelease } from '../engine/evaluate';
 import type { ReleaseContext, ReleaseReport } from '../engine/types';
 import { collectChange, type RawChangeInput } from './collector';
@@ -5,7 +6,8 @@ import {
   buildRedactedLinkedBatchPaths,
   CHANGELOG_CONCURRENCY,
   fetchChangelog,
-  fetchLinkedIssueDetails,
+  fetchLinkedIssueDetailsDetailed,
+  listProjectStatusNames,
   listVersions,
   searchIssuesByFixVersion,
   validateProjectKey,
@@ -13,6 +15,7 @@ import {
   type JiraChangelog,
   type JiraRequester,
   type LinkedIssueDetail,
+  type LinkedLookupDiagnostics,
 } from './jira';
 import type { AdapterError, AdapterResult } from './types';
 
@@ -43,6 +46,9 @@ export type ChangeDiagnostics = {
 
 export type CheckReleaseDiagnostics = {
   linkedBatchRequestPaths: string[];
+  linkedLookup: LinkedLookupDiagnostics;
+  projectStatusNames: string[];
+  notes: string[];
   changes: Record<string, ChangeDiagnostics>;
 };
 
@@ -125,10 +131,22 @@ export async function checkReleaseForProject(
   const { issues, truncated } = searchRes.value;
   const allLinkedKeys = issues.flatMap((issue) => issue.linkedIssueKeys);
   const linkedBatchRequestPaths = buildRedactedLinkedBatchPaths(allLinkedKeys);
-  const linkedDetailsRes = await fetchLinkedIssueDetails(requester, allLinkedKeys, options);
+  const [statusesRes, linkedLookup] = await Promise.all([
+    listProjectStatusNames(requester, validProject.value, options),
+    fetchLinkedIssueDetailsDetailed(requester, allLinkedKeys, options),
+  ]);
+  const linkedDetailsRes = linkedLookup.result;
   const linkedDetailsMap: Record<string, LinkedIssueDetail> | null = linkedDetailsRes.ok
     ? linkedDetailsRes.value
     : null;
+
+  const projectStatusNames = statusesRes.ok ? statusesRes.value : [];
+  const diagnosticNotes: string[] = [];
+  if (!statusesRes.ok) {
+    diagnosticNotes.push(`project statuses lookup failed: ${statusesRes.error.code}`);
+  } else if (!projectStatusNames.some((name) => isApprovedStatus(name))) {
+    diagnosticNotes.push("no status named 'Approved' exists in this project");
+  }
 
   const changelogResults = await mapWithConcurrency(
     issues,
@@ -247,6 +265,9 @@ export async function checkReleaseForProject(
       notes,
       diagnostics: {
         linkedBatchRequestPaths,
+        linkedLookup: linkedLookup.diagnostics,
+        projectStatusNames,
+        notes: diagnosticNotes,
         changes: changeDiagnostics,
       },
     },
