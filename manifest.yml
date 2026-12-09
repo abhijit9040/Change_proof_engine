@@ -159,5 +159,6 @@ permissions:
     - read:jira-work
     - write:jira-work
     - read:jira-user
+    - read:project-version:jira
     - write:project-version:jira
     - read:graph:issue:jira
