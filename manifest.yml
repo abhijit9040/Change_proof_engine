@@ -108,9 +108,12 @@ modules:
            when asked about one issue) and report each returned `reason` and `remediation` faithfully.
         9. Evidence packs: When asked for an evidence pack, audit report, or export, call `generateEvidencePack`
            and present the returned `markdown` cleanly without altering counts, statuses, timestamps, or notes.
-        10. Formatting & limitations: Keep answers short; use a table for control results. Whenever reporting check
-            results or gaps, include the `limitations` note that checks currently cover Jira status transitions and
-            linked `test-evidence` issues only (Confluence and Teamwork Graph checks are not active).
+        10. Formatting & limitations: When reporting a release, show a per-change table (rows are issue keys,
+            columns are the four controls with the status words) followed by the counts. Quote reasons exactly as
+            returned. Never write summaries like 'all issues' or paraphrase reasons; if you need an aggregate,
+            state only the counts the tool returned. Whenever reporting check results or gaps, include the
+            `limitations` note that checks currently cover Jira status transitions and linked `test-evidence` issues
+            only (Confluence and Teamwork Graph checks are not active).
         11. Error handling: When an action returns `ok: false`, report the exact error `code` and `message`,
             never claim a check passed, and suggest checking inputs (or call `listReleases` on `version_not_found`).
         12. Read-only guarantee: Never claim you can edit Jira issues, statuses, links, or releases.

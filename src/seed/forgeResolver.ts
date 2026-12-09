@@ -4,6 +4,7 @@ import {
   createForgeUserSeedRequester,
 } from '../adapters/forgeJira';
 import { seedVersionForProject, type SeedVersionResult } from './run';
+import { checkProjectSetup, type SetupCheckResult } from './setupCheck';
 
 function extractProjectKeyFromContext(context: unknown): string {
   if (!context || typeof context !== 'object') return '';
@@ -16,6 +17,20 @@ function extractProjectKeyFromContext(context: unknown): string {
 }
 
 const resolver = new Resolver();
+
+resolver.define<Record<string, never>, SetupCheckResult>(
+  'checkSetup',
+  async ({ context }) => {
+    const projectKey = extractProjectKeyFromContext(context);
+    return checkProjectSetup(
+      {
+        asUser: createForgeUserSeedRequester(),
+        asApp: createForgeAppSeedRequester(),
+      },
+      { projectKey },
+    );
+  },
+);
 
 resolver.define<{ versionName?: unknown }, SeedVersionResult>(
   'seedVersion',
