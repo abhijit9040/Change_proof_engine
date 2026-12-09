@@ -63,6 +63,7 @@ export type CheckReleaseOutput =
       truncated: boolean;
       counts: Record<Status, number>;
       changes: Record<string, Record<ControlId, ControlOutcomeSummary>>;
+      issueStatuses: Record<string, string>;
       notes: string[];
       limitations: string;
       display: string;
@@ -355,9 +356,11 @@ export async function handleCheckRelease(
     });
     if (!outcomeRes.ok) return applyGuard('checkRelease', fromAdapterError(outcomeRes.error));
 
-    const { report, ctx, truncated } = outcomeRes.value;
+    const { report, ctx, truncated, evidenceDetails } = outcomeRes.value;
     const changes: Record<string, Record<ControlId, ControlOutcomeSummary>> = {};
+    const issueStatuses: Record<string, string> = {};
     for (const [changeKey, controls] of Object.entries(report.matrix)) {
+      issueStatuses[changeKey] = evidenceDetails[changeKey]?.currentStatus ?? 'N/A';
       changes[changeKey] = {
         APPROVAL: { status: controls.APPROVAL.status, reason: controls.APPROVAL.reason },
         REVIEWER: { status: controls.REVIEWER.status, reason: controls.REVIEWER.reason },
@@ -383,6 +386,7 @@ export async function handleCheckRelease(
       truncated,
       counts: report.counts,
       changes,
+      issueStatuses,
       notes: report.notes,
       limitations: LIMITATIONS_NOTE,
       display,

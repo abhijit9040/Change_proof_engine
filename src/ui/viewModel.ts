@@ -1,6 +1,8 @@
 import type { ControlOutcomeSummary, GapExplanation } from '../actions/handlers';
+import { APP_BUILD } from '../engine/evidencePack';
 import type { ControlId, Status } from '../engine/types';
 
+export { APP_BUILD };
 export type LozengeAppearance = 'success' | 'removed' | 'moved' | 'default';
 
 const ISSUE_KEY_SAFE_RE = /^[A-Z][A-Z0-9]{1,9}-\d+$/;
@@ -55,7 +57,7 @@ export function buildReadinessBannerModel(input: {
   const verdictLabel = input.ready ? 'Ready' : 'Not ready';
   const releaseLabel = input.released ? 'Released' : 'Unreleased';
   const dateLabel = input.releaseDate ? `Release date: ${input.releaseDate}` : 'No release date';
-  const countsText = `Counts: pass=${input.counts.pass}, fail=${input.counts.fail}, unknown=${input.counts.unknown}, na=${input.counts.na}`;
+  const countsText = `Control checks: pass=${input.counts.pass}, fail=${input.counts.fail}, unknown=${input.counts.unknown}, na=${input.counts.na}`;
 
   return {
     appearance: input.ready ? 'success' : 'warning',
@@ -76,6 +78,7 @@ export type ControlCellView = {
 export type ChangeTableRowView = {
   issueKey: string;
   issueHref: string;
+  currentStatus: string;
   cells: Record<ControlId, ControlCellView>;
 };
 
@@ -95,6 +98,7 @@ function compareIssueKeysNaturally(a: string, b: string): number {
 
 export function buildChangesTableRows(
   changes: Record<string, Record<ControlId, ControlOutcomeSummary>>,
+  issueStatuses?: Record<string, string>,
 ): ChangeTableRowView[] {
   return Object.keys(changes)
     .sort(compareIssueKeysNaturally)
@@ -103,6 +107,7 @@ export function buildChangesTableRows(
       return {
         issueKey,
         issueHref: buildIssueBrowseHref(issueKey),
+        currentStatus: issueStatuses?.[issueKey] ?? 'N/A',
         cells: {
           APPROVAL: {
             status: row.APPROVAL.status,
@@ -134,23 +139,64 @@ export type GapViewItem = {
   changeKey: string;
   issueHref: string;
   control: ControlId;
-  status: Status;
+  status: 'fail' | 'unknown';
   appearance: LozengeAppearance;
   reason: string;
   remediation: string;
 };
 
 export function buildGapsViewList(gaps: readonly GapExplanation[]): GapViewItem[] {
-  return gaps.map((gap) => ({
-    key: `${gap.changeKey}:${gap.control}`,
-    changeKey: gap.changeKey,
-    issueHref: buildIssueBrowseHref(gap.changeKey),
-    control: gap.control,
-    status: gap.status,
-    appearance: statusToLozengeAppearance(gap.status),
-    reason: gap.reason,
-    remediation: gap.remediation,
-  }));
+  return gaps
+    .filter(
+      (gap): gap is GapExplanation & { status: 'fail' | 'unknown' } =>
+        gap.status === 'fail' || gap.status === 'unknown',
+    )
+    .map((gap) => ({
+      key: `${gap.changeKey}:${gap.control}`,
+      changeKey: gap.changeKey,
+      issueHref: buildIssueBrowseHref(gap.changeKey),
+      control: gap.control,
+      status: gap.status,
+      appearance: statusToLozengeAppearance(gap.status),
+      reason: gap.reason,
+      remediation: gap.remediation,
+    }));
+}
+
+export function buildNotApplicableLine(counts: Record<Status, number>): string | null {
+  if (counts.na <= 0) return null;
+  return `Not applicable: ${counts.na} checks (release unreleased)`;
+}
+
+export type ReleaseViewPhase =
+  | { kind: 'loading' }
+  | { kind: 'error'; message: string }
+  | { kind: 'initial'; message: 'Select a release' }
+  | { kind: 'empty'; message: 'No issues have this Fix version' }
+  | { kind: 'ready' };
+
+export function resolveReleaseViewPhase(input: {
+  loadingReleases: boolean;
+  loadingEvaluation: boolean;
+  releasesError: string | null;
+  evalError: string | null;
+  selectedVersion: string;
+  changeCount: number;
+}): ReleaseViewPhase {
+  if (input.loadingReleases || input.loadingEvaluation) {
+    return { kind: 'loading' };
+  }
+  const errorMsg = input.releasesError ?? input.evalError;
+  if (errorMsg) {
+    return { kind: 'error', message: errorMsg };
+  }
+  if (!input.selectedVersion) {
+    return { kind: 'initial', message: 'Select a release' };
+  }
+  if (input.changeCount === 0) {
+    return { kind: 'empty', message: 'No issues have this Fix version' };
+  }
+  return { kind: 'ready' };
 }
 
 export function isSeedConfirmationValid(

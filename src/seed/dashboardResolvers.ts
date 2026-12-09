@@ -93,6 +93,25 @@ function guardOutput<T extends Record<string, unknown>>(
   return output;
 }
 
+export type ResolverTimingEntry = {
+  fn: string;
+  durationMs: number;
+  issueCount: number;
+  truncated: boolean;
+};
+
+/**
+ * Formats one structured JSON timing log line without ids, names, or emails.
+ */
+export function buildResolverTimingLog(entry: ResolverTimingEntry): string {
+  return JSON.stringify({
+    fn: entry.fn,
+    durationMs: entry.durationMs,
+    issueCount: entry.issueCount,
+    truncated: entry.truncated,
+  });
+}
+
 export async function dashboardListReleases(
   requester: JiraRequester,
   context: unknown,

@@ -21,6 +21,7 @@ export type EvidencePackBuildOptions = EvidencePackOptions & {
 };
 
 const CONTROL_COLUMNS: readonly ControlId[] = ['APPROVAL', 'REVIEWER', 'TESTS', 'ORDER'];
+export const APP_BUILD = 'phase-4d';
 const SCOPE_TEXT =
   '- **Scope:** Checks cover Jira status transitions and linked test-evidence issues only.';
 const LIMITATIONS_TEXT = 'Limitations: unknown means not verifiable from available data.';
@@ -202,7 +203,7 @@ export function buildEvidencePack(
     }
   }
 
-  lines.push('', LIMITATIONS_TEXT, '');
+  lines.push('', LIMITATIONS_TEXT, `Build: ${APP_BUILD}`, '');
 
   const json = {
     versionName: report.versionName,

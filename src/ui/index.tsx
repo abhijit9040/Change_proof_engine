@@ -31,10 +31,13 @@ import { SEED_VERSION_NAMES } from '../seed/plan';
 import type { SeedVersionResult } from '../seed/run';
 import type { SetupCheckResult } from '../seed/setupCheck';
 import {
+  APP_BUILD,
   buildChangesTableRows,
   buildGapsViewList,
+  buildNotApplicableLine,
   buildReadinessBannerModel,
   isSeedConfirmationValid,
+  resolveReleaseViewPhase,
   truncateVersionDisplay,
 } from './viewModel';
 
@@ -107,18 +110,18 @@ const App = () => {
       const raw = await invoke<ListReleasesOutput>('listReleases', {});
       const parsed = unwrapResolverBody<ListReleasesOutput>(raw);
       if (!parsed) {
-        setReleasesError('Unexpected response from listReleases');
+        setReleasesError('unexpected_response: Unexpected response from listReleases');
       } else if (!parsed.ok) {
         setReleasesError(`${parsed.error.code}: ${parsed.error.message}`);
       } else {
         setReleases(parsed.releases);
-        setSelectedVersion((prev) => {
-          if (prev && parsed.releases.some((r) => r.versionName === prev)) return prev;
-          return parsed.releases[0]?.versionName ?? '';
-        });
+        setSelectedVersion((prev) =>
+          prev && parsed.releases.some((r) => r.versionName === prev) ? prev : '',
+        );
       }
     } catch (err) {
-      setReleasesError(err instanceof Error ? err.message : 'Failed to list releases');
+      const msg = err instanceof Error ? err.message : 'Failed to list releases';
+      setReleasesError(`resolver_error: ${msg}`);
     } finally {
       setLoadingReleases(false);
     }
@@ -150,7 +153,7 @@ const App = () => {
         setEvalError(
           parsedCheck
             ? `${parsedCheck.error.code}: ${parsedCheck.error.message}`
-            : 'Failed to check release',
+            : 'resolver_error: Failed to check release',
         );
       } else {
         setCheckData(parsedCheck);
@@ -158,7 +161,11 @@ const App = () => {
         setPackData(parsedPack && parsedPack.ok ? parsedPack : null);
       }
     } catch (err) {
-      setEvalError(err instanceof Error ? err.message : 'Failed to evaluate release');
+      const msg = err instanceof Error ? err.message : 'Failed to evaluate release';
+      setCheckData(null);
+      setGapData(null);
+      setPackData(null);
+      setEvalError(`resolver_error: ${msg}`);
     } finally {
       setLoadingEvaluation(false);
     }
@@ -174,10 +181,11 @@ const App = () => {
       if (parsed && Array.isArray(parsed.checks)) {
         setSetupResult(parsed);
       } else {
-        setSetupError('Unexpected response shape from setup check');
+        setSetupError('resolver_error: Unexpected response shape from setup check');
       }
     } catch (err) {
-      setSetupError(err instanceof Error ? err.message : 'Setup check failed');
+      const msg = err instanceof Error ? err.message : 'Setup check failed';
+      setSetupError(`resolver_error: ${msg}`);
     } finally {
       setCheckingSetup(false);
     }
@@ -193,6 +201,11 @@ const App = () => {
   useEffect(() => {
     if (selectedVersion) {
       void loadReleaseEvaluation(selectedVersion);
+    } else {
+      setCheckData(null);
+      setGapData(null);
+      setPackData(null);
+      setEvalError(null);
     }
   }, [selectedVersion, loadReleaseEvaluation]);
 
@@ -232,12 +245,25 @@ const App = () => {
     versionOptions.find((o) => o.value === selectedVersion) ?? null;
 
   const banner = checkData ? buildReadinessBannerModel(checkData) : null;
-  const tableRows = checkData ? buildChangesTableRows(checkData.changes) : [];
+  const tableRows = checkData
+    ? buildChangesTableRows(checkData.changes, checkData.issueStatuses)
+    : [];
   const gapItems = gapData ? buildGapsViewList(gapData.gaps) : [];
+  const naLine = checkData ? buildNotApplicableLine(checkData.counts) : null;
+
+  const viewPhase = resolveReleaseViewPhase({
+    loadingReleases,
+    loadingEvaluation,
+    releasesError,
+    evalError,
+    selectedVersion,
+    changeCount: tableRows.length,
+  });
 
   const dynamicHead = {
     cells: [
       { key: 'change', content: 'Change' },
+      { key: 'status', content: 'Status' },
       { key: 'APPROVAL', content: 'APPROVAL' },
       { key: 'REVIEWER', content: 'REVIEWER' },
       { key: 'TESTS', content: 'TESTS' },
@@ -251,6 +277,10 @@ const App = () => {
       {
         key: 'change',
         content: <Link href={row.issueHref}>{row.issueKey}</Link>,
+      },
+      {
+        key: 'status',
+        content: <Text>{row.currentStatus}</Text>,
       },
       {
         key: 'APPROVAL',
@@ -285,235 +315,239 @@ const App = () => {
     !runningSeed && !checkingSetup && Boolean(projectKey) && setupReadyToSeed && confirmKeyMatches;
 
   return (
-    <Tabs id="changeproof-tabs">
-      <TabList>
-        <Tab>Releases</Tab>
-        <Tab>Setup check</Tab>
-        <Tab>Demo data</Tab>
-      </TabList>
+    <Stack space="space.300">
+      <Tabs id="changeproof-tabs">
+        <TabList>
+          <Tab>Releases</Tab>
+          <Tab>Setup check</Tab>
+          <Tab>Demo data</Tab>
+        </TabList>
 
-      <TabPanel>
-        <Stack space="space.200">
-          <Stack space="space.100">
-            <Text>Select a Fix Version in {projectKey || 'this project'} to evaluate release controls.</Text>
-            <Select
-              inputId="release-version-select"
-              options={versionOptions}
-              value={selectedOption}
-              placeholder={loadingReleases ? 'Loading Fix Versions...' : 'Select a Fix Version'}
-              isDisabled={loadingReleases || versionOptions.length === 0}
-              onChange={(opt) => {
-                if (opt && typeof opt === 'object' && 'value' in opt && typeof opt.value === 'string') {
-                  setSelectedVersion(opt.value);
-                }
-              }}
-            />
+        <TabPanel>
+          <Stack space="space.200">
+            <Stack space="space.100">
+              <Text>Select a Fix Version in {projectKey || 'this project'} to evaluate release controls.</Text>
+              <Select
+                inputId="release-version-select"
+                options={versionOptions}
+                value={selectedOption}
+                placeholder={loadingReleases ? 'Loading Fix Versions...' : 'Select a release'}
+                isDisabled={loadingReleases || versionOptions.length === 0}
+                onChange={(opt) => {
+                  if (opt && typeof opt === 'object' && 'value' in opt && typeof opt.value === 'string') {
+                    setSelectedVersion(opt.value);
+                  }
+                }}
+              />
+              <ButtonGroup>
+                <Button appearance="subtle" isDisabled={loadingReleases || !projectKey} onClick={loadReleases}>
+                  Refresh releases
+                </Button>
+              </ButtonGroup>
+            </Stack>
+
+            {viewPhase.kind === 'loading' ? (
+              <Spinner label="Loading release" size="medium" />
+            ) : null}
+
+            {viewPhase.kind === 'error' ? (
+              <SectionMessage appearance="error" title="Release check error">
+                <Text>{viewPhase.message}</Text>
+              </SectionMessage>
+            ) : null}
+
+            {viewPhase.kind === 'initial' ? (
+              <SectionMessage appearance="information" title={viewPhase.message}>
+                <Text>
+                  Choose a Fix Version from the dropdown above to inspect compliance controls, gaps, and
+                  the Markdown evidence pack.
+                </Text>
+              </SectionMessage>
+            ) : null}
+
+            {viewPhase.kind === 'empty' ? (
+              <SectionMessage appearance="information" title={viewPhase.message}>
+                <Text>
+                  Attach one or more issues to this Fix Version in Jira (or run the Demo data seeder),
+                  then click Refresh releases.
+                </Text>
+              </SectionMessage>
+            ) : null}
+
+            {viewPhase.kind === 'ready' && banner && checkData ? (
+              <Stack space="space.200">
+                <SectionMessage appearance={banner.appearance} title={banner.title}>
+                  <Stack space="space.050">
+                    <Text>{banner.statusLine}</Text>
+                    <Text>{banner.countsText}</Text>
+                    {banner.truncated ? (
+                      <Text>Release truncated at 50 issues; full evaluation required before sign-off.</Text>
+                    ) : null}
+                    <Text>{checkData.limitations}</Text>
+                  </Stack>
+                </SectionMessage>
+
+                <Heading as="h2">Changes x Controls</Heading>
+                <DynamicTable head={dynamicHead} rows={dynamicRows} />
+                {naLine ? <Text>{naLine}</Text> : null}
+
+                <Heading as="h2">Gaps</Heading>
+                {gapItems.length === 0 ? (
+                  <SectionMessage appearance="success" title="No gaps found.">
+                    <Text>All evaluated controls passed for this Fix Version.</Text>
+                  </SectionMessage>
+                ) : (
+                  <Stack space="space.100">
+                    {gapItems.map((item) => (
+                      <SectionMessage
+                        key={item.key}
+                        appearance={item.status === 'fail' ? 'error' : 'warning'}
+                        title={`${item.changeKey} — ${item.control} (${item.status})`}
+                      >
+                        <Stack space="space.050">
+                          <Text>
+                            Issue: <Link href={item.issueHref}>{item.changeKey}</Link>
+                          </Text>
+                          <Text>Reason: {item.reason}</Text>
+                          <Text>Remediation: {item.remediation}</Text>
+                        </Stack>
+                      </SectionMessage>
+                    ))}
+                  </Stack>
+                )}
+
+                {packData ? (
+                  <Stack space="space.100">
+                    <Heading as="h2">Evidence Pack</Heading>
+                    <Text>Select the text below to copy it.</Text>
+                    <CodeBlock language="markdown" text={packData.markdown} />
+                  </Stack>
+                ) : null}
+              </Stack>
+            ) : null}
+          </Stack>
+        </TabPanel>
+
+        <TabPanel>
+          <Stack space="space.150">
+            <Text>
+              Read-only checks verify that {projectKey || 'this project'} has Releases, required board
+              statuses, an issue type, and issue-creation permissions before seeding demo data.
+            </Text>
             <ButtonGroup>
-              <Button appearance="subtle" isDisabled={loadingReleases || !projectKey} onClick={loadReleases}>
-                Refresh releases
+              <Button appearance="subtle" isDisabled={checkingSetup || !projectKey} onClick={runSetupChecks}>
+                Re-check setup
               </Button>
             </ButtonGroup>
+            {checkingSetup ? <Spinner label="Checking project setup" size="medium" /> : null}
+            {setupError ? (
+              <SectionMessage appearance="error" title="Setup check failed">
+                <Text>{setupError}</Text>
+              </SectionMessage>
+            ) : null}
+            {setupResult ? (
+              <Stack space="space.100">
+                {setupResult.checks.map((item) => (
+                  <SectionMessage
+                    key={item.id}
+                    appearance={item.status === 'pass' ? 'success' : 'warning'}
+                    title={`${item.label}: ${item.status}`}
+                  >
+                    <Text>{item.fix}</Text>
+                  </SectionMessage>
+                ))}
+              </Stack>
+            ) : null}
           </Stack>
+        </TabPanel>
 
-          {loadingReleases || loadingEvaluation ? <Spinner size="medium" /> : null}
+        <TabPanel>
+          <Stack space="space.200">
+            <Text>
+              Creates four sample Fix Versions (demo-clean-1.0, demo-violations-1.1, demo-late-1.2,
+              and demo-sameday-1.3) in {projectKey || 'this project'}. Every seeded issue is labeled
+              changeproof-demo, and existing issues or versions are never edited or deleted.
+            </Text>
 
-          {releasesError ? (
-            <SectionMessage appearance="error" title="Could not load releases">
-              <Text>{releasesError}</Text>
-            </SectionMessage>
-          ) : null}
+            {!setupReadyToSeed ? (
+              <SectionMessage appearance="warning" title="Setup checks 1 and 2 must pass before seeding">
+                <Text>Open the Setup check tab and resolve Checks 1 and 2 to enable demo seeding.</Text>
+              </SectionMessage>
+            ) : null}
 
-          {!loadingReleases && !releasesError && releases.length === 0 ? (
-            <SectionMessage appearance="information" title="No Fix Versions found">
-              <Text>
-                Create a Fix Version in Jira or use the Demo data tab to seed sample releases.
-              </Text>
-            </SectionMessage>
-          ) : null}
+            <Stack space="space.050">
+              <Text>Type project key ({projectKey || '...'}) to enable seeding:</Text>
+              <Textfield
+                name="confirm-project-key"
+                placeholder={projectKey || 'Project key'}
+                value={typedProjectKey}
+                isDisabled={runningSeed}
+                onChange={(e) => setTypedProjectKey(e?.target?.value ?? '')}
+              />
+            </Stack>
 
-          {evalError ? (
-            <SectionMessage appearance="error" title="Release check failed">
-              <Text>{evalError}</Text>
-            </SectionMessage>
-          ) : null}
-
-          {banner && checkData ? (
-            <Stack space="space.200">
-              <SectionMessage appearance={banner.appearance} title={banner.title}>
-                <Stack space="space.050">
-                  <Text>{banner.statusLine}</Text>
-                  <Text>{banner.countsText}</Text>
-                  {banner.truncated ? (
-                    <Text>Release truncated at 50 issues; full evaluation required before sign-off.</Text>
-                  ) : null}
-                  <Text>{checkData.limitations}</Text>
+            {!confirming ? (
+              <ButtonGroup>
+                <Button
+                  appearance="primary"
+                  isDisabled={!canClickSeed}
+                  onClick={() => setConfirming(true)}
+                >
+                  Seed demo data
+                </Button>
+              </ButtonGroup>
+            ) : (
+              <SectionMessage
+                appearance="warning"
+                title="Confirm creating demo Fix Versions and sample issues"
+              >
+                <Stack space="space.100">
+                  <Text>
+                    This will create up to 4 Fix Versions and demo issues labeled changeproof-demo in{' '}
+                    {projectKey || 'this project'}. Existing versions with matching names are skipped.
+                  </Text>
+                  <ButtonGroup>
+                    <Button appearance="primary" onClick={handleConfirmSeed}>
+                      Confirm seed
+                    </Button>
+                    <Button appearance="subtle" onClick={() => setConfirming(false)}>
+                      Cancel
+                    </Button>
+                  </ButtonGroup>
                 </Stack>
               </SectionMessage>
+            )}
 
-              <Heading as="h2">Changes x Controls</Heading>
-              <DynamicTable
-                head={dynamicHead}
-                rows={dynamicRows}
-                emptyView={<Text>No issues attached to this Fix Version.</Text>}
-              />
+            {runningSeed ? <Spinner label="Seeding demo data" size="medium" /> : null}
 
-              <Heading as="h2">Gaps</Heading>
-              {gapItems.length === 0 ? (
-                <SectionMessage appearance="success" title="No compliance gaps">
-                  <Text>All evaluated controls passed for this Fix Version.</Text>
-                </SectionMessage>
-              ) : (
-                <Stack space="space.100">
-                  {gapItems.map((item) => (
-                    <SectionMessage
-                      key={item.key}
-                      appearance={item.status === 'fail' ? 'error' : 'warning'}
-                      title={`${item.changeKey} — ${item.control} (${item.status})`}
-                    >
-                      <Stack space="space.050">
-                        <Text>
-                          Issue: <Link href={item.issueHref}>{item.changeKey}</Link>
-                        </Text>
-                        <Text>Reason: {item.reason}</Text>
-                        <Text>Remediation: {item.remediation}</Text>
-                      </Stack>
-                    </SectionMessage>
-                  ))}
-                </Stack>
-              )}
-
-              {packData ? (
-                <Stack space="space.100">
-                  <Heading as="h2">Evidence Pack (Markdown)</Heading>
-                  <Text>
-                    Read-only Markdown export (direct clipboard write is unavailable in Forge UI Kit; select text or use the code block copy control).
-                  </Text>
-                  <CodeBlock language="markdown" text={packData.markdown} />
-                </Stack>
-              ) : null}
-            </Stack>
-          ) : null}
-        </Stack>
-      </TabPanel>
-
-      <TabPanel>
-        <Stack space="space.150">
-          <Text>
-            Read-only checks verify that {projectKey || 'this project'} has Releases, required board
-            statuses, an issue type, and issue-creation permissions before seeding demo data.
-          </Text>
-          <ButtonGroup>
-            <Button appearance="subtle" isDisabled={checkingSetup || !projectKey} onClick={runSetupChecks}>
-              Re-check setup
-            </Button>
-          </ButtonGroup>
-          {checkingSetup ? <Spinner size="medium" /> : null}
-          {setupError ? (
-            <SectionMessage appearance="error" title="Setup check failed">
-              <Text>{setupError}</Text>
-            </SectionMessage>
-          ) : null}
-          {setupResult ? (
-            <Stack space="space.100">
-              {setupResult.checks.map((item) => (
-                <SectionMessage
-                  key={item.id}
-                  appearance={item.status === 'pass' ? 'success' : 'warning'}
-                  title={`${item.label}: ${item.status}`}
-                >
-                  <Text>{item.fix}</Text>
-                </SectionMessage>
-              ))}
-            </Stack>
-          ) : null}
-        </Stack>
-      </TabPanel>
-
-      <TabPanel>
-        <Stack space="space.200">
-          <Text>
-            Creates four sample Fix Versions (demo-clean-1.0, demo-violations-1.1, demo-late-1.2,
-            and demo-sameday-1.3) in {projectKey || 'this project'}. Every seeded issue is labeled
-            changeproof-demo, and existing issues or versions are never edited or deleted.
-          </Text>
-
-          {!setupReadyToSeed ? (
-            <SectionMessage appearance="warning" title="Setup checks 1 and 2 must pass before seeding">
-              <Text>Open the Setup check tab and resolve Checks 1 and 2 to enable demo seeding.</Text>
-            </SectionMessage>
-          ) : null}
-
-          <Stack space="space.050">
-            <Text>Type project key ({projectKey || '...'}) to enable seeding:</Text>
-            <Textfield
-              name="confirm-project-key"
-              placeholder={projectKey || 'Project key'}
-              value={typedProjectKey}
-              isDisabled={runningSeed}
-              onChange={(e) => setTypedProjectKey(e?.target?.value ?? '')}
-            />
-          </Stack>
-
-          {!confirming ? (
-            <ButtonGroup>
-              <Button
-                appearance="primary"
-                isDisabled={!canClickSeed}
-                onClick={() => setConfirming(true)}
-              >
-                Seed demo data
-              </Button>
-            </ButtonGroup>
-          ) : (
-            <SectionMessage
-              appearance="warning"
-              title="Confirm creating demo Fix Versions and sample issues"
-            >
+            {seedResults.length > 0 ? (
               <Stack space="space.100">
-                <Text>
-                  This will create up to 4 Fix Versions and demo issues labeled changeproof-demo in{' '}
-                  {projectKey || 'this project'}. Existing versions with matching names are skipped.
-                </Text>
-                <ButtonGroup>
-                  <Button appearance="primary" onClick={handleConfirmSeed}>
-                    Confirm seed
-                  </Button>
-                  <Button appearance="subtle" onClick={() => setConfirming(false)}>
-                    Cancel
-                  </Button>
-                </ButtonGroup>
+                {seedResults.map((r) => (
+                  <SectionMessage
+                    key={r.version}
+                    appearance={
+                      r.status === 'failed'
+                        ? 'error'
+                        : r.status === 'partial'
+                          ? 'warning'
+                          : 'information'
+                    }
+                    title={`${r.version}: ${r.status} (issues created: ${r.issuesCreated}, strategy: ${r.strategy})`}
+                  >
+                    {r.notes.length > 0 ? (
+                      <Text>{r.notes.join(' | ')}</Text>
+                    ) : (
+                      <Text>Completed without warnings.</Text>
+                    )}
+                  </SectionMessage>
+                ))}
               </Stack>
-            </SectionMessage>
-          )}
-
-          {runningSeed ? <Spinner size="medium" /> : null}
-
-          {seedResults.length > 0 ? (
-            <Stack space="space.100">
-              {seedResults.map((r) => (
-                <SectionMessage
-                  key={r.version}
-                  appearance={
-                    r.status === 'failed'
-                      ? 'error'
-                      : r.status === 'partial'
-                        ? 'warning'
-                        : 'information'
-                  }
-                  title={`${r.version}: ${r.status} (issues created: ${r.issuesCreated}, strategy: ${r.strategy})`}
-                >
-                  {r.notes.length > 0 ? (
-                    <Text>{r.notes.join(' | ')}</Text>
-                  ) : (
-                    <Text>Completed without warnings.</Text>
-                  )}
-                </SectionMessage>
-              ))}
-            </Stack>
-          ) : null}
-        </Stack>
-      </TabPanel>
-    </Tabs>
+            ) : null}
+          </Stack>
+        </TabPanel>
+      </Tabs>
+      <Text size="small">Build: {APP_BUILD}</Text>
+    </Stack>
   );
 };
 

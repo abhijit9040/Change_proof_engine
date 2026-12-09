@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { evaluateRelease } from '../../src/engine/evaluate';
-import { buildEvidencePack } from '../../src/engine/evidencePack';
+import { APP_BUILD, buildEvidencePack } from '../../src/engine/evidencePack';
 import type { ChangeRecord } from '../../src/engine/types';
 import {
   cleanChange,
@@ -183,5 +183,9 @@ describe('buildEvidencePack', () => {
       baseUrl: 'javascript:alert(1)',
     });
     assert.equal(unsafeUrlPack.markdown.includes('javascript:'), false);
+
+    assert.equal(APP_BUILD, 'phase-4d');
+    const trimmedLines = plainPack.markdown.trimEnd().split('\n');
+    assert.equal(trimmedLines[trimmedLines.length - 1], `Build: ${APP_BUILD}`);
   });
 });

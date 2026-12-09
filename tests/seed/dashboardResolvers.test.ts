@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { findRedactionViolation } from '../../src/actions/redactionGuard';
 import type { JiraRequester } from '../../src/adapters/jira';
 import {
+  buildResolverTimingLog,
   dashboardCheckRelease,
   dashboardExplainGap,
   dashboardGenerateEvidencePack,
@@ -110,5 +111,20 @@ describe('Phase 4b dashboard resolvers', () => {
         packRes.markdown.includes('[CPDEM-1](https://serverinfo.atlassian.net/browse/CPDEM-1)'),
       );
     }
+
+    const timingJson = buildResolverTimingLog({
+      fn: 'checkRelease',
+      durationMs: 42,
+      issueCount: 3,
+      truncated: false,
+    });
+    const parsedTiming = JSON.parse(timingJson);
+    assert.deepEqual(parsedTiming, {
+      fn: 'checkRelease',
+      durationMs: 42,
+      issueCount: 3,
+      truncated: false,
+    });
+    assert.equal(findRedactionViolation(parsedTiming, 'timing', true), null);
   });
 });
