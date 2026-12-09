@@ -205,7 +205,7 @@ describe('Phase 4b setup check', () => {
       { projectKey: 'CPDEM' },
     );
     assert.equal(res.checks[3].status, 'fail');
-    assert.match(res.checks[3].fix, /will use fallback strategy B or C/i);
+    assert.match(res.checks[3].fix, /will try strategy A, then fall back to B or C/i);
     assert.equal(res.readyToSeed, true);
     assert.equal(findRedactionViolation(res, 'setupCheck', true), null);
   });

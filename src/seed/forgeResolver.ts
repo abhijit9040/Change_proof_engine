@@ -1,22 +1,49 @@
 import Resolver from '@forge/resolver';
+import type {
+  CheckReleaseOutput,
+  ExplainGapOutput,
+  GenerateEvidencePackOutput,
+  ListReleasesOutput,
+} from '../actions/handlers';
 import {
   createForgeAppSeedRequester,
+  createForgeJiraRequester,
   createForgeUserSeedRequester,
 } from '../adapters/forgeJira';
+import {
+  dashboardCheckRelease,
+  dashboardExplainGap,
+  dashboardGenerateEvidencePack,
+  dashboardListReleases,
+  extractProjectKeyFromContext,
+} from './dashboardResolvers';
 import { seedVersionForProject, type SeedVersionResult } from './run';
 import { checkProjectSetup, type SetupCheckResult } from './setupCheck';
 
-function extractProjectKeyFromContext(context: unknown): string {
-  if (!context || typeof context !== 'object') return '';
-  const ext = (context as Record<string, unknown>).extension;
-  if (!ext || typeof ext !== 'object') return '';
-  const project = (ext as Record<string, unknown>).project;
-  if (!project || typeof project !== 'object') return '';
-  const key = (project as Record<string, unknown>).key;
-  return typeof key === 'string' ? key : '';
-}
-
 const resolver = new Resolver();
+
+resolver.define<Record<string, never>, ListReleasesOutput>(
+  'listReleases',
+  async ({ context }) => dashboardListReleases(createForgeJiraRequester(), context),
+);
+
+resolver.define<{ versionName?: unknown }, CheckReleaseOutput>(
+  'checkRelease',
+  async ({ payload, context }) =>
+    dashboardCheckRelease(createForgeJiraRequester(), context, payload),
+);
+
+resolver.define<{ versionName?: unknown; issueKey?: unknown }, ExplainGapOutput>(
+  'explainGap',
+  async ({ payload, context }) =>
+    dashboardExplainGap(createForgeJiraRequester(), context, payload),
+);
+
+resolver.define<{ versionName?: unknown }, GenerateEvidencePackOutput>(
+  'generateEvidencePack',
+  async ({ payload, context }) =>
+    dashboardGenerateEvidencePack(createForgeJiraRequester(), context, payload),
+);
 
 resolver.define<Record<string, never>, SetupCheckResult>(
   'checkSetup',

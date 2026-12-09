@@ -147,7 +147,7 @@ modules:
       resolver:
         function: seedResolverFn
       render: native
-      title: ChangeProof Demo Seeder
+      title: ChangeProof
 resources:
   - key: seeder-ui
     path: src/ui/index.tsx

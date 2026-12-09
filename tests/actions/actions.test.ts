@@ -316,13 +316,18 @@ describe('Phase 3 Rovo action handlers', () => {
     const fullRes = await handleGenerateEvidencePack(
       requester,
       { projectKey: 'CPDEM', versionName: 'v1.0.0' },
-      { nowIso: () => fixedIso },
+      { nowIso: () => fixedIso, baseUrl: 'https://demo.atlassian.net' },
     );
     assert.equal(fullRes.ok, true);
     assertCleanActionOutput('generateEvidencePack', fullRes);
     if (!fullRes.ok) return;
     assert.equal(fullRes.json.generatedAt, fixedIso);
     assert.ok(fullRes.markdown.includes(fixedIso));
+    assert.ok(
+      fullRes.markdown.includes('[CPDEM-1](https://demo.atlassian.net/browse/CPDEM-1)'),
+    );
+    assert.ok(fullRes.markdown.includes('## Evidence details'));
+    assert.ok(fullRes.markdown.includes('In Review>Approved'));
 
     // Force truncation at a small size threshold to verify explicit truncation behavior
     const truncRes = await handleGenerateEvidencePack(

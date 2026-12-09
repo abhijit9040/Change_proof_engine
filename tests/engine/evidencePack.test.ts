@@ -116,4 +116,62 @@ describe('buildEvidencePack', () => {
     });
     assert.match(gapWithNotesPack.markdown, /  - Notes: enrichment source failed: confluence/);
   });
+
+  it('includes Scope line, optional baseUrl issue links, and Evidence details table without PII', () => {
+    const report = evaluateRelease([cleanChange, selfApprovedChange], releasedFutureCtx);
+
+    const plainPack = buildEvidencePack(report, releasedFutureCtx, {
+      generatedAt: '2026-12-06T12:00:00.000Z',
+      changeDetails: {
+        [cleanChange.key]: {
+          approvedAt: '2026-12-05T09:15:00.000Z',
+          transition: 'In Review>Approved',
+        },
+      },
+    });
+    assert.match(
+      plainPack.markdown,
+      /\*\*Scope:\*\* Checks cover Jira status transitions and linked test-evidence issues only\./i,
+    );
+    assert.match(plainPack.markdown, /## Evidence details/);
+    assert.match(plainPack.markdown, /2026-12-05T09:15:00\.000Z/);
+    assert.match(plainPack.markdown, /In Review>Approved/);
+    assert.equal(plainPack.markdown.includes(`/browse/${cleanChange.key}`), false);
+    assert.equal(plainPack.markdown.includes(cleanChange.authorName ?? 'UNUSED'), false);
+    assert.equal(plainPack.markdown.includes(cleanChange.approverName ?? 'UNUSED'), false);
+
+    const linkedPackA = buildEvidencePack(report, releasedFutureCtx, {
+      generatedAt: '2026-12-06T12:00:00.000Z',
+      baseUrl: 'https://demo.atlassian.net///',
+      changeDetails: {
+        [cleanChange.key]: {
+          approvedAt: '2026-12-05T09:15:00.000Z',
+          transition: 'In Review|Pipe>Approved',
+        },
+      },
+    });
+    const linkedPackB = buildEvidencePack(report, releasedFutureCtx, {
+      generatedAt: '2026-12-06T12:00:00.000Z',
+      baseUrl: 'https://demo.atlassian.net/',
+      changeDetails: {
+        [cleanChange.key]: {
+          approvedAt: '2026-12-05T09:15:00.000Z',
+          transition: 'In Review|Pipe>Approved',
+        },
+      },
+    });
+    assert.equal(linkedPackA.markdown, linkedPackB.markdown);
+    assert.ok(
+      linkedPackA.markdown.includes(
+        `[${cleanChange.key}](https://demo.atlassian.net/browse/${cleanChange.key})`,
+      ),
+    );
+    assert.ok(linkedPackA.markdown.includes('In Review\\|Pipe>Approved'));
+
+    const unsafeUrlPack = buildEvidencePack(report, releasedFutureCtx, {
+      generatedAt: '2026-12-06T12:00:00.000Z',
+      baseUrl: 'javascript:alert(1)',
+    });
+    assert.equal(unsafeUrlPack.markdown.includes('javascript:'), false);
+  });
 });

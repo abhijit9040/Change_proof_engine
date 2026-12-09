@@ -401,7 +401,7 @@ export async function handleExplainGap(
 export async function handleGenerateEvidencePack(
   requester: JiraRequester,
   input: { projectKey?: unknown; versionName?: unknown },
-  options?: { nowIso?: () => string; maxBytes?: number },
+  options?: { nowIso?: () => string; maxBytes?: number; baseUrl?: string },
 ): Promise<GenerateEvidencePackOutput> {
   try {
     const projectRes = validateProjectKey(
@@ -430,11 +430,15 @@ export async function handleGenerateEvidencePack(
         ? Math.min(options.maxBytes, ROVO_ACTION_MAX_BYTES)
         : DEFAULT_EVIDENCE_PACK_MAX_BYTES;
 
-    const { report, ctx } = outcomeRes.value;
+    const { report, ctx, evidenceDetails } = outcomeRes.value;
     const safeVersionName = sanitizeVersionNameForOutput(report.versionName);
     const safeReport: ReleaseReport = { ...report, versionName: safeVersionName };
     const safeCtx = { ...ctx, versionName: safeVersionName };
-    const fullPack = buildEvidencePack(safeReport, safeCtx, { generatedAt });
+    const fullPack = buildEvidencePack(safeReport, safeCtx, {
+      generatedAt,
+      baseUrl: options?.baseUrl,
+      changeDetails: evidenceDetails,
+    });
     const fullPayload: GenerateEvidencePackOutput = {
       ok: true,
       markdown: fullPack.markdown,
@@ -453,7 +457,11 @@ export async function handleGenerateEvidencePack(
     while (low <= high) {
       const mid = Math.floor((low + high) / 2);
       const truncatedReport = buildTruncatedReport(safeReport, mid);
-      const pack = buildEvidencePack(truncatedReport, safeCtx, { generatedAt });
+      const pack = buildEvidencePack(truncatedReport, safeCtx, {
+        generatedAt,
+        baseUrl: options?.baseUrl,
+        changeDetails: evidenceDetails,
+      });
       const candidate: GenerateEvidencePackOutput = {
         ok: true,
         markdown: pack.markdown,

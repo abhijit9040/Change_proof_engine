@@ -294,17 +294,29 @@ export async function checkProjectSetup(
           fix: 'Enable at least one standard (non-subtask) issue type in Project settings > Issue types.',
         };
 
-    // Check 4: strictly read-only permissions check as the app user
-    const permRes = await requesters.asApp(
-      `/rest/api/3/mypermissions?projectKey=${encKey}&permissions=CREATE_ISSUES`,
-      { method: 'GET' },
-    );
+    // Check 4: strictly read-only permissions & role inference (informational only)
+    const [permRes, roleRes] = await Promise.all([
+      requesters.asApp(
+        `/rest/api/3/mypermissions?projectKey=${encKey}&permissions=CREATE_ISSUES`,
+        { method: 'GET' },
+      ),
+      requesters.asUser(`/rest/api/3/project/${encKey}/role`, { method: 'GET' }),
+    ]);
+
     let appCanCreate = false;
     if (permRes.status >= 200 && permRes.status < 300) {
       const permBody = (await safeJson(permRes)) as {
         permissions?: { CREATE_ISSUES?: { havePermission?: boolean } };
       } | null;
       appCanCreate = permBody?.permissions?.CREATE_ISSUES?.havePermission === true;
+    }
+
+    let hasAddonsRole = false;
+    if (roleRes.status >= 200 && roleRes.status < 300) {
+      const roleBody = await safeJson(roleRes);
+      if (roleBody && typeof roleBody === 'object') {
+        hasAddonsRole = 'atlassian-addons-project-access' in roleBody;
+      }
     }
 
     const check4: SetupCheckItem = appCanCreate
@@ -318,7 +330,9 @@ export async function checkProjectSetup(
           id: 'app_create_permission',
           label: 'App user can create issues (Strategy A)',
           status: 'fail',
-          fix: 'App user lacks Create Issues permission in this project; will use fallback strategy B or C.',
+          fix: hasAddonsRole
+            ? 'App role exists in project, but CREATE_ISSUES is not granted; seeder will try strategy A, then fall back to B or C.'
+            : 'App user lacks confirmed CREATE_ISSUES permission; seeder will try strategy A, then fall back to B or C.',
         };
 
     const readyToSeed = check1.status === 'pass' && check2.status === 'pass';

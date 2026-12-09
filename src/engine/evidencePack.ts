@@ -8,7 +8,19 @@ import type {
   ReleaseReport,
 } from './types';
 
+export type EvidencePackChangeDetail = {
+  approvedAt?: string;
+  transition?: string;
+};
+
+export type EvidencePackBuildOptions = EvidencePackOptions & {
+  baseUrl?: string;
+  changeDetails?: Record<string, EvidencePackChangeDetail>;
+};
+
 const CONTROL_COLUMNS: readonly ControlId[] = ['APPROVAL', 'REVIEWER', 'TESTS', 'ORDER'];
+const SCOPE_TEXT =
+  '- **Scope:** Checks cover Jira status transitions and linked test-evidence issues only.';
 const LIMITATIONS_TEXT = 'Limitations: unknown means not verifiable from available data.';
 
 function escapeTableCell(value: string): string {
@@ -17,6 +29,31 @@ function escapeTableCell(value: string): string {
 
 function escapeInline(value: string): string {
   return value.replace(/\r?\n/g, ' ');
+}
+
+function normalizeBaseUrl(raw?: string): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return undefined;
+    }
+    return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+  } catch {
+    return undefined;
+  }
+}
+
+function formatIssueKey(
+  key: string,
+  baseUrl: string | undefined,
+  forTableCell: boolean,
+): string {
+  const safeLabel = forTableCell ? escapeTableCell(key) : escapeInline(key);
+  if (!baseUrl) return safeLabel;
+  return `[${safeLabel}](${baseUrl}/browse/${encodeURIComponent(key)})`;
 }
 
 function toGap(finding: Finding): EvidencePackGap | null {
@@ -39,10 +76,11 @@ function toGap(finding: Finding): EvidencePackGap | null {
 export function buildEvidencePack(
   report: ReleaseReport,
   ctx: ReleaseContext,
-  options: EvidencePackOptions,
+  options: EvidencePackBuildOptions,
 ): EvidencePack {
   const changeKeys = Object.keys(report.matrix);
   const gaps: EvidencePackGap[] = [];
+  const baseUrl = normalizeBaseUrl(options.baseUrl);
 
   for (const finding of report.findings) {
     const gap = toGap(finding);
@@ -58,6 +96,7 @@ export function buildEvidencePack(
     `- **Generated At:** ${escapeInline(options.generatedAt)}`,
     `- **Readiness Verdict:** ${report.ready ? 'READY' : 'NOT READY'}`,
     `- **Counts:** pass=${report.counts.pass}, fail=${report.counts.fail}, unknown=${report.counts.unknown}, na=${report.counts.na}`,
+    SCOPE_TEXT,
     '',
     '## Changes x Controls',
     '',
@@ -74,7 +113,24 @@ export function buildEvidencePack(
         const finding = row[control];
         return escapeTableCell(`${finding.status.toUpperCase()}: ${finding.reason}`);
       });
-      lines.push(`| ${escapeTableCell(changeKey)} | ${cells.join(' | ')} |`);
+      lines.push(`| ${formatIssueKey(changeKey, baseUrl, true)} | ${cells.join(' | ')} |`);
+    }
+  }
+
+  lines.push('', '## Evidence details', '');
+
+  if (changeKeys.length === 0) {
+    lines.push('_No changes found in this release._');
+  } else {
+    lines.push('| Change | Approval Timestamp (ISO) | Transition |');
+    lines.push('| --- | --- | --- |');
+    for (const changeKey of changeKeys) {
+      const detail = options.changeDetails?.[changeKey];
+      const approvedAtCell = detail?.approvedAt ? escapeTableCell(detail.approvedAt) : 'N/A';
+      const transitionCell = detail?.transition ? escapeTableCell(detail.transition) : 'N/A';
+      lines.push(
+        `| ${formatIssueKey(changeKey, baseUrl, true)} | ${approvedAtCell} | ${transitionCell} |`,
+      );
     }
   }
 
@@ -85,7 +141,7 @@ export function buildEvidencePack(
   } else {
     for (const gap of gaps) {
       lines.push(
-        `- **${escapeInline(gap.changeKey)} | ${gap.control} | ${gap.status.toUpperCase()}**: ${escapeInline(gap.reason)}`,
+        `- **${formatIssueKey(gap.changeKey, baseUrl, false)} | ${gap.control} | ${gap.status.toUpperCase()}**: ${escapeInline(gap.reason)}`,
       );
       if (gap.citations.length > 0) {
         const formattedCitations = gap.citations

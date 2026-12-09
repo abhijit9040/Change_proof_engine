@@ -52,12 +52,18 @@ export type CheckReleaseDiagnostics = {
   changes: Record<string, ChangeDiagnostics>;
 };
 
+export type ChangeEvidenceDetail = {
+  approvedAt?: string;
+  transition?: string;
+};
+
 export type CheckReleaseOutcome = {
   report: ReleaseReport;
   ctx: ReleaseContext;
   truncated: boolean;
   notes: string[];
   diagnostics: CheckReleaseDiagnostics;
+  evidenceDetails: Record<string, ChangeEvidenceDetail>;
 };
 
 async function mapWithConcurrency<T, R>(
@@ -161,6 +167,7 @@ export async function checkReleaseForProject(
   }
 
   const changeDiagnostics: Record<string, ChangeDiagnostics> = {};
+  const evidenceDetails: Record<string, ChangeEvidenceDetail> = {};
 
   const records = issues.map((issue, idx) => {
     let linkedIssues: RawChangeInput['linkedIssues'];
@@ -240,6 +247,15 @@ export async function checkReleaseForProject(
       linkedKeysCount: issue.linkedIssueKeys.length,
     };
 
+    evidenceDetails[issue.key] = {
+      ...(collected.record.approvedAt ? { approvedAt: collected.record.approvedAt } : {}),
+      ...(collected.record.approvalTransition
+        ? {
+            transition: `${collected.record.approvalTransition.from}>${collected.record.approvalTransition.to}`,
+          }
+        : {}),
+    };
+
     return collected.record;
   });
 
@@ -270,6 +286,7 @@ export async function checkReleaseForProject(
         notes: diagnosticNotes,
         changes: changeDiagnostics,
       },
+      evidenceDetails,
     },
   };
 }

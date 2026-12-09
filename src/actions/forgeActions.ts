@@ -1,5 +1,9 @@
 import { createForgeJiraRequester } from '../adapters/forgeJira';
 import {
+  extractSiteUrlFromContext,
+  resolveServerBaseUrl,
+} from '../seed/dashboardResolvers';
+import {
   handleCheckRelease,
   handleExplainGap,
   handleGenerateEvidencePack,
@@ -67,10 +71,17 @@ export async function generateEvidencePack(
 ): Promise<GenerateEvidencePackOutput> {
   try {
     const inputs = normalizeActionInput(payload);
-    return await handleGenerateEvidencePack(createForgeJiraRequester(), {
-      projectKey: inputs.projectKey,
-      versionName: inputs.versionName,
-    });
+    const requester = createForgeJiraRequester();
+    const baseUrl =
+      extractSiteUrlFromContext(payload) ?? (await resolveServerBaseUrl(requester));
+    return await handleGenerateEvidencePack(
+      requester,
+      {
+        projectKey: inputs.projectKey,
+        versionName: inputs.versionName,
+      },
+      { baseUrl },
+    );
   } catch {
     return {
       ok: false,
