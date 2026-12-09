@@ -136,6 +136,18 @@ modules:
       handler: index.generateEvidencePack
     - key: probeFn
       handler: index.probe
+    - key: seedResolverFn
+      handler: index.seedResolver
+  jira:projectPage:
+    - key: changeproof-demo-seeder
+      resource: seeder-ui
+      resolver:
+        function: seedResolverFn
+      render: native
+      title: ChangeProof Demo Seeder
+resources:
+  - key: seeder-ui
+    path: src/ui/index.tsx
 app:
   runtime:
     name: nodejs24.x
@@ -145,4 +157,7 @@ app:
 permissions:
   scopes:
     - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - write:project-version:jira
     - read:graph:issue:jira
