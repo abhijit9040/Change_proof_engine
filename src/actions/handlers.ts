@@ -120,6 +120,43 @@ function applyGuard<T extends Record<string, unknown>>(
   return output;
 }
 
+export type NormalizedActionInput = {
+  projectKey?: string;
+  versionName?: string;
+  issueKey?: string;
+};
+
+/**
+ * Normalizes Rovo action input from either flat payload or nested payload.inputs
+ * (nested wins), keeping only allowlisted string fields.
+ */
+export function normalizeActionInput(payload: unknown): NormalizedActionInput {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return {};
+  }
+  const record = payload as Record<string, unknown>;
+  const source =
+    record.inputs && typeof record.inputs === 'object' && !Array.isArray(record.inputs)
+      ? (record.inputs as Record<string, unknown>)
+      : record;
+
+  const result: NormalizedActionInput = {};
+  if (typeof source.projectKey === 'string') result.projectKey = source.projectKey;
+  if (typeof source.versionName === 'string') result.versionName = source.versionName;
+  if (typeof source.issueKey === 'string') result.issueKey = source.issueKey;
+  return result;
+}
+
+// Reduces formatting and control-character injection risk when echoing Jira version names,
+// but does not eliminate prompt injection; the real defense is the agent prompt.
+export function sanitizeVersionNameForOutput(name: string): string {
+  return name
+    .replace(/[\u0000-\u001F\u007F-\u009F]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 50);
+}
+
 function validateVersionNameInput(raw: unknown): AdapterResult<string> {
   if (typeof raw !== 'string') {
     return {
@@ -131,12 +168,12 @@ function validateVersionNameInput(raw: unknown): AdapterResult<string> {
     };
   }
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 255) {
+  if (!trimmed || trimmed.length > 1000) {
     return {
       ok: false,
       error: {
         code: 'invalid_version_name',
-        message: 'versionName must be a non-empty string up to 255 characters',
+        message: 'versionName must be a non-empty string up to 1000 characters',
       },
     };
   }
@@ -215,7 +252,7 @@ export async function handleListReleases(
     if (!versionsRes.ok) return applyGuard('listReleases', fromAdapterError(versionsRes.error));
 
     const releases: ReleaseSummaryItem[] = versionsRes.value.map((v) => ({
-      versionName: v.name,
+      versionName: sanitizeVersionNameForOutput(v.name),
       released: v.released,
       ...(v.releaseDate !== undefined ? { releaseDate: v.releaseDate } : {}),
       ...(v.archived !== undefined ? { archived: v.archived } : {}),
@@ -268,7 +305,7 @@ export async function handleCheckRelease(
     const payload: CheckReleaseOutput = {
       ok: true,
       projectKey: projectRes.value,
-      versionName: report.versionName,
+      versionName: sanitizeVersionNameForOutput(report.versionName),
       released: ctx.released,
       ...(ctx.releaseDate !== undefined ? { releaseDate: ctx.releaseDate } : {}),
       ready: report.ready,
@@ -320,12 +357,13 @@ export async function handleExplainGap(
     if (!outcomeRes.ok) return applyGuard('explainGap', fromAdapterError(outcomeRes.error));
 
     const { report, truncated } = outcomeRes.value;
+    const safeVersionName = sanitizeVersionNameForOutput(report.versionName);
     if (targetIssueKey && !(targetIssueKey in report.matrix)) {
       return applyGuard(
         'explainGap',
         fail(
           'issue_not_in_release',
-          `Issue ${targetIssueKey} was not found in release ${report.versionName}`,
+          `Issue ${targetIssueKey} was not found in release ${safeVersionName}`,
         ),
       );
     }
@@ -343,7 +381,7 @@ export async function handleExplainGap(
     const payload: ExplainGapOutput = {
       ok: true,
       projectKey: projectRes.value,
-      versionName: report.versionName,
+      versionName: safeVersionName,
       ready: report.ready,
       truncated,
       counts: report.counts,
@@ -393,7 +431,10 @@ export async function handleGenerateEvidencePack(
         : DEFAULT_EVIDENCE_PACK_MAX_BYTES;
 
     const { report, ctx } = outcomeRes.value;
-    const fullPack = buildEvidencePack(report, ctx, { generatedAt });
+    const safeVersionName = sanitizeVersionNameForOutput(report.versionName);
+    const safeReport: ReleaseReport = { ...report, versionName: safeVersionName };
+    const safeCtx = { ...ctx, versionName: safeVersionName };
+    const fullPack = buildEvidencePack(safeReport, safeCtx, { generatedAt });
     const fullPayload: GenerateEvidencePackOutput = {
       ok: true,
       markdown: fullPack.markdown,
@@ -404,15 +445,15 @@ export async function handleGenerateEvidencePack(
       return applyGuard('generateEvidencePack', fullPayload);
     }
 
-    const totalChanges = Object.keys(report.matrix).length;
+    const totalChanges = Object.keys(safeReport.matrix).length;
     let low = 0;
     let high = Math.max(0, totalChanges - 1);
     let bestPayload: GenerateEvidencePackOutput | null = null;
 
     while (low <= high) {
       const mid = Math.floor((low + high) / 2);
-      const truncatedReport = buildTruncatedReport(report, mid);
-      const pack = buildEvidencePack(truncatedReport, ctx, { generatedAt });
+      const truncatedReport = buildTruncatedReport(safeReport, mid);
+      const pack = buildEvidencePack(truncatedReport, safeCtx, { generatedAt });
       const candidate: GenerateEvidencePackOutput = {
         ok: true,
         markdown: pack.markdown,

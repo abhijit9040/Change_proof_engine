@@ -4,27 +4,19 @@ import {
   handleExplainGap,
   handleGenerateEvidencePack,
   handleListReleases,
+  normalizeActionInput,
   type CheckReleaseOutput,
   type ExplainGapOutput,
   type GenerateEvidencePackOutput,
   type ListReleasesOutput,
 } from './handlers';
 
-function extractInputs(payload: unknown): Record<string, unknown> {
-  if (!payload || typeof payload !== 'object') return {};
-  const record = payload as Record<string, unknown>;
-  if (record.inputs && typeof record.inputs === 'object' && !Array.isArray(record.inputs)) {
-    return record.inputs as Record<string, unknown>;
-  }
-  return record;
-}
-
 /**
  * Forge Rovo action handler: lists Fix Versions in a Jira project.
  */
 export async function listReleases(payload: unknown): Promise<ListReleasesOutput> {
   try {
-    const inputs = extractInputs(payload);
+    const inputs = normalizeActionInput(payload);
     return await handleListReleases(createForgeJiraRequester(), {
       projectKey: inputs.projectKey,
     });
@@ -38,7 +30,7 @@ export async function listReleases(payload: unknown): Promise<ListReleasesOutput
  */
 export async function checkRelease(payload: unknown): Promise<CheckReleaseOutput> {
   try {
-    const inputs = extractInputs(payload);
+    const inputs = normalizeActionInput(payload);
     return await handleCheckRelease(createForgeJiraRequester(), {
       projectKey: inputs.projectKey,
       versionName: inputs.versionName,
@@ -53,7 +45,7 @@ export async function checkRelease(payload: unknown): Promise<CheckReleaseOutput
  */
 export async function explainGap(payload: unknown): Promise<ExplainGapOutput> {
   try {
-    const inputs = extractInputs(payload);
+    const inputs = normalizeActionInput(payload);
     return await handleExplainGap(createForgeJiraRequester(), {
       projectKey: inputs.projectKey,
       versionName: inputs.versionName,
@@ -74,7 +66,7 @@ export async function generateEvidencePack(
   payload: unknown,
 ): Promise<GenerateEvidencePackOutput> {
   try {
-    const inputs = extractInputs(payload);
+    const inputs = normalizeActionInput(payload);
     return await handleGenerateEvidencePack(createForgeJiraRequester(), {
       projectKey: inputs.projectKey,
       versionName: inputs.versionName,
