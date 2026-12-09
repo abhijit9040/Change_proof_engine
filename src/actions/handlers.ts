@@ -65,6 +65,7 @@ export type CheckReleaseOutput =
       changes: Record<string, Record<ControlId, ControlOutcomeSummary>>;
       notes: string[];
       limitations: string;
+      display: string;
     }
   | ActionFailure;
 
@@ -87,6 +88,7 @@ export type ExplainGapOutput =
       gaps: GapExplanation[];
       notes: string[];
       limitations: string;
+      display: string;
     }
   | ActionFailure;
 
@@ -202,6 +204,68 @@ function remediationForFinding(control: ControlId, status: Status): string {
   return 'No action required';
 }
 
+function escapeMarkdownCell(value: string): string {
+  return value.replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
+}
+
+function escapeMarkdownInline(value: string): string {
+  return value.replace(/\r?\n/g, ' ');
+}
+
+function buildDeterministicDisplay(params: {
+  matrix: Record<string, Record<ControlId, Finding>>;
+  findings: readonly Finding[];
+  counts: Record<Status, number>;
+  truncated: boolean;
+  filterIssueKey?: string;
+}): string {
+  const keys = Object.keys(params.matrix).filter(
+    (k) => !params.filterIssueKey || k === params.filterIssueKey,
+  );
+  const lines: string[] = [];
+
+  if (keys.length === 0) {
+    lines.push('_No changes found in this release._');
+  } else {
+    lines.push('| Change | APPROVAL | REVIEWER | TESTS | ORDER |');
+    lines.push('| --- | --- | --- | --- | --- |');
+    for (const key of keys) {
+      const row = params.matrix[key];
+      lines.push(
+        `| ${escapeMarkdownCell(key)} | ${row.APPROVAL.status} | ${row.REVIEWER.status} | ${row.TESTS.status} | ${row.ORDER.status} |`,
+      );
+    }
+  }
+
+  lines.push(
+    '',
+    `Control checks: pass=${params.counts.pass}, fail=${params.counts.fail}, unknown=${params.counts.unknown}, na=${params.counts.na}`,
+  );
+
+  if (params.truncated) {
+    lines.push('Note: release truncated at 50 issues; full evaluation required before sign-off.');
+  }
+
+  const actionable = params.findings.filter(
+    (f) =>
+      (f.status === 'fail' || f.status === 'unknown') &&
+      (!params.filterIssueKey || f.changeKey === params.filterIssueKey),
+  );
+  lines.push('');
+  if (actionable.length === 0) {
+    lines.push('No failing or unknown findings.');
+  } else {
+    for (const f of actionable) {
+      lines.push(
+        `- **${escapeMarkdownInline(f.changeKey)} | ${f.control} | ${f.status}**: ${escapeMarkdownInline(f.reason)} — Remediation: ${remediationForFinding(f.control, f.status)}`,
+      );
+    }
+  }
+
+  lines.push('', LIMITATIONS_NOTE);
+  return lines.join('\n');
+}
+
 function countStatuses(findings: readonly Finding[]): Record<Status, number> {
   const counts: Record<Status, number> = {
     pass: 0,
@@ -302,6 +366,13 @@ export async function handleCheckRelease(
       };
     }
 
+    const display = buildDeterministicDisplay({
+      matrix: report.matrix,
+      findings: report.findings,
+      counts: report.counts,
+      truncated,
+    });
+
     const payload: CheckReleaseOutput = {
       ok: true,
       projectKey: projectRes.value,
@@ -314,6 +385,7 @@ export async function handleCheckRelease(
       changes,
       notes: report.notes,
       limitations: LIMITATIONS_NOTE,
+      display,
     };
     return applyGuard('checkRelease', payload);
   } catch {
@@ -378,6 +450,14 @@ export async function handleExplainGap(
         remediation: remediationForFinding(f.control, f.status),
       }));
 
+    const display = buildDeterministicDisplay({
+      matrix: report.matrix,
+      findings: report.findings,
+      counts: report.counts,
+      truncated,
+      filterIssueKey: targetIssueKey,
+    });
+
     const payload: ExplainGapOutput = {
       ok: true,
       projectKey: projectRes.value,
@@ -388,6 +468,7 @@ export async function handleExplainGap(
       gaps,
       notes: report.notes,
       limitations: LIMITATIONS_NOTE,
+      display,
     };
     return applyGuard('explainGap', payload);
   } catch {

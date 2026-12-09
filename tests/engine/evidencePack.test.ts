@@ -56,11 +56,14 @@ describe('buildEvidencePack', () => {
 
     assert.ok(packA.markdown.includes(generatedAt));
     assert.ok(packA.markdown.includes('NOT READY'));
+    assert.ok(packA.markdown.includes('Control checks: pass=10, fail=1, unknown=1, na=0'));
     assert.ok(packA.markdown.includes('unknown means not verifiable from available data'));
     assert.ok(packA.markdown.includes('self-approval \\| author == approver needs second reviewer'));
 
-    // Every non-pass finding appears in the gap list and json.gaps
-    const nonPass = reportWithPipeReason.findings.filter((f) => f.status !== 'pass');
+    // Every fail/unknown finding appears in the gap list and json.gaps
+    const nonPass = reportWithPipeReason.findings.filter(
+      (f) => f.status === 'fail' || f.status === 'unknown',
+    );
     assert.equal(packA.json.gaps.length, nonPass.length);
     for (const gap of nonPass) {
       assert.ok(
@@ -76,13 +79,12 @@ describe('buildEvidencePack', () => {
     }
   });
 
-  it('lists na findings in the gap list for unreleased versions', () => {
+  it('excludes na findings from Gaps and emits a single Not applicable summary line', () => {
     const report = evaluateRelease([cleanChange], unreleasedCtx);
     const pack = buildEvidencePack(report, unreleasedCtx, { generatedAt: '2026-12-06T00:00:00Z' });
-    assert.equal(pack.json.gaps.length, 1);
-    assert.equal(pack.json.gaps[0].control, 'ORDER');
-    assert.equal(pack.json.gaps[0].status, 'na');
-    assert.match(pack.markdown, /ORDER.*na/i);
+    assert.equal(pack.json.gaps.length, 0);
+    assert.match(pack.markdown, /_No failing or unknown gaps\._/);
+    assert.match(pack.markdown, /Not applicable: 1 checks \(release unreleased\)/);
   });
 
   it('handles empty releases and clean releases with enrichment notes', () => {
@@ -91,7 +93,7 @@ describe('buildEvidencePack', () => {
       generatedAt: '2026-12-06T00:00:00Z',
     });
     assert.match(emptyPack.markdown, /_No changes found in this release\._/);
-    assert.match(emptyPack.markdown, /_No gaps or non-pass findings\._/);
+    assert.match(emptyPack.markdown, /_No failing or unknown gaps\._/);
     assert.match(emptyPack.markdown, /no changes found in this release/);
 
     const enrichmentReport = evaluateRelease([enrichmentFailedChange], releasedFutureCtx);
@@ -117,14 +119,15 @@ describe('buildEvidencePack', () => {
     assert.match(gapWithNotesPack.markdown, /  - Notes: enrichment source failed: confluence/);
   });
 
-  it('includes Scope line, optional baseUrl issue links, and Evidence details table without PII', () => {
+  it('renders Scope line, Status column, UTC timestamps, optional baseUrl links, and Evidence details without summary', () => {
     const report = evaluateRelease([cleanChange, selfApprovedChange], releasedFutureCtx);
 
     const plainPack = buildEvidencePack(report, releasedFutureCtx, {
       generatedAt: '2026-12-06T12:00:00.000Z',
       changeDetails: {
         [cleanChange.key]: {
-          approvedAt: '2026-12-05T09:15:00.000Z',
+          currentStatus: 'Approved\n' + 'S'.repeat(60) + 'TAIL',
+          approvedAt: '2026-12-06T01:30:00+05:30',
           transition: 'In Review>Approved',
         },
       },
@@ -133,10 +136,15 @@ describe('buildEvidencePack', () => {
       plainPack.markdown,
       /\*\*Scope:\*\* Checks cover Jira status transitions and linked test-evidence issues only\./i,
     );
+    assert.match(plainPack.markdown, /\| Change \| Status \| APPROVAL \| REVIEWER \| TESTS \| ORDER \|/);
     assert.match(plainPack.markdown, /## Evidence details/);
-    assert.match(plainPack.markdown, /2026-12-05T09:15:00\.000Z/);
+    // +05:30 converted cleanly to UTC ...Z
+    assert.match(plainPack.markdown, /2026-12-05T20:00:00\.000Z/);
+    assert.equal(plainPack.markdown.includes('+05:30'), false);
     assert.match(plainPack.markdown, /In Review>Approved/);
+    assert.equal(plainPack.markdown.includes('TAIL'), false);
     assert.equal(plainPack.markdown.includes(`/browse/${cleanChange.key}`), false);
+    assert.equal(plainPack.markdown.includes(cleanChange.summary), false);
     assert.equal(plainPack.markdown.includes(cleanChange.authorName ?? 'UNUSED'), false);
     assert.equal(plainPack.markdown.includes(cleanChange.approverName ?? 'UNUSED'), false);
 
@@ -145,6 +153,7 @@ describe('buildEvidencePack', () => {
       baseUrl: 'https://demo.atlassian.net///',
       changeDetails: {
         [cleanChange.key]: {
+          currentStatus: 'Done',
           approvedAt: '2026-12-05T09:15:00.000Z',
           transition: 'In Review|Pipe>Approved',
         },
@@ -155,6 +164,7 @@ describe('buildEvidencePack', () => {
       baseUrl: 'https://demo.atlassian.net/',
       changeDetails: {
         [cleanChange.key]: {
+          currentStatus: 'Done',
           approvedAt: '2026-12-05T09:15:00.000Z',
           transition: 'In Review|Pipe>Approved',
         },

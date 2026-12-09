@@ -53,9 +53,20 @@ export type CheckReleaseDiagnostics = {
 };
 
 export type ChangeEvidenceDetail = {
+  currentStatus?: string;
   approvedAt?: string;
   transition?: string;
 };
+
+function sanitizeStatusForOutput(raw?: string): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw
+    .replace(/[\u0000-\u001F\u007F-\u009F]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 50);
+  return cleaned || undefined;
+}
 
 export type CheckReleaseOutcome = {
   report: ReleaseReport;
@@ -199,7 +210,29 @@ export async function checkReleaseForProject(
     }
 
     const clRes = changelogResults[idx];
-    const changelog = clRes.ok ? clRes.value : null;
+    const rawChangelog = clRes.ok ? clRes.value : null;
+    // Sanitize Jira status names before passing into the collector so no >50-char or control-char status enters citations or notes.
+    const changelog = rawChangelog
+      ? {
+          ...rawChangelog,
+          values: rawChangelog.values.map((entry) => ({
+            ...entry,
+            items: entry.items.map((item) =>
+              item.field === 'status'
+                ? {
+                    ...item,
+                    ...(typeof item.fromString === 'string'
+                      ? { fromString: sanitizeStatusForOutput(item.fromString) ?? '' }
+                      : {}),
+                    ...(typeof item.toString === 'string'
+                      ? { toString: sanitizeStatusForOutput(item.toString) ?? '' }
+                      : {}),
+                  }
+                : item,
+            ),
+          })),
+        }
+      : null;
     const changelogDiag: SourceDiagnostic = clRes.ok
       ? { state: 'ok' }
       : {
@@ -212,7 +245,8 @@ export async function checkReleaseForProject(
       issue: {
         key: issue.key,
         fields: {
-          summary: issue.summary,
+          // Pass an empty string for ChangeRecord.summary (required by engine types): free text is never rendered.
+          summary: '',
           assignee: issue.assignee,
           reporter: issue.reporter,
         },
@@ -247,12 +281,15 @@ export async function checkReleaseForProject(
       linkedKeysCount: issue.linkedIssueKeys.length,
     };
 
+    const safeCurrentStatus = sanitizeStatusForOutput(issue.statusName);
+    const safeTransitionFrom = sanitizeStatusForOutput(collected.record.approvalTransition?.from);
+    const safeTransitionTo = sanitizeStatusForOutput(collected.record.approvalTransition?.to);
+
     evidenceDetails[issue.key] = {
+      ...(safeCurrentStatus ? { currentStatus: safeCurrentStatus } : {}),
       ...(collected.record.approvedAt ? { approvedAt: collected.record.approvedAt } : {}),
-      ...(collected.record.approvalTransition
-        ? {
-            transition: `${collected.record.approvalTransition.from}>${collected.record.approvalTransition.to}`,
-          }
+      ...(safeTransitionFrom && safeTransitionTo
+        ? { transition: `${safeTransitionFrom}>${safeTransitionTo}` }
         : {}),
     };
 

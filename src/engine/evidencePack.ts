@@ -1,3 +1,4 @@
+import { parseIsoTimestampToUtcMs } from './controls';
 import type {
   ControlId,
   EvidencePack,
@@ -9,6 +10,7 @@ import type {
 } from './types';
 
 export type EvidencePackChangeDetail = {
+  currentStatus?: string;
   approvedAt?: string;
   transition?: string;
 };
@@ -29,6 +31,32 @@ function escapeTableCell(value: string): string {
 
 function escapeInline(value: string): string {
   return value.replace(/\r?\n/g, ' ');
+}
+
+function sanitizeStatusLabel(value?: string): string {
+  if (typeof value !== 'string') return 'N/A';
+  const cleaned = value
+    .replace(/[\u0000-\u001F\u007F-\u009F]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 50);
+  return cleaned || 'N/A';
+}
+
+function sanitizeTransition(value?: string): string {
+  if (typeof value !== 'string' || !value.trim()) return 'N/A';
+  const parts = value.split('>');
+  if (parts.length === 2) {
+    return `${sanitizeStatusLabel(parts[0])}>${sanitizeStatusLabel(parts[1])}`;
+  }
+  return sanitizeStatusLabel(value);
+}
+
+function formatApprovalTimestampUtc(raw?: string): string {
+  if (typeof raw !== 'string' || !raw.trim()) return 'N/A';
+  const utcMs = parseIsoTimestampToUtcMs(raw.trim());
+  if (utcMs === null) return 'N/A';
+  return new Date(utcMs).toISOString();
 }
 
 function normalizeBaseUrl(raw?: string): string | undefined {
@@ -57,7 +85,7 @@ function formatIssueKey(
 }
 
 function toGap(finding: Finding): EvidencePackGap | null {
-  if (finding.status === 'pass') return null;
+  if (finding.status !== 'fail' && finding.status !== 'unknown') return null;
   return {
     changeKey: finding.changeKey,
     control: finding.control,
@@ -71,7 +99,7 @@ function toGap(finding: Finding): EvidencePackGap | null {
 
 /**
  * Builds a deterministic Markdown + JSON evidence pack from an evaluated release report.
- * Requires generatedAt to be injected by the caller; never reads a clock.
+ * Requires generatedAt to be injected by the caller; never reads a clock and never renders summaries.
  */
 export function buildEvidencePack(
   report: ReleaseReport,
@@ -95,7 +123,7 @@ export function buildEvidencePack(
     `- **Release Date:** ${ctx.releaseDate ?? 'N/A'}`,
     `- **Generated At:** ${escapeInline(options.generatedAt)}`,
     `- **Readiness Verdict:** ${report.ready ? 'READY' : 'NOT READY'}`,
-    `- **Counts:** pass=${report.counts.pass}, fail=${report.counts.fail}, unknown=${report.counts.unknown}, na=${report.counts.na}`,
+    `- **Control checks: pass=${report.counts.pass}, fail=${report.counts.fail}, unknown=${report.counts.unknown}, na=${report.counts.na}**`,
     SCOPE_TEXT,
     '',
     '## Changes x Controls',
@@ -105,15 +133,20 @@ export function buildEvidencePack(
   if (changeKeys.length === 0) {
     lines.push('_No changes found in this release._');
   } else {
-    lines.push('| Change | APPROVAL | REVIEWER | TESTS | ORDER |');
-    lines.push('| --- | --- | --- | --- | --- |');
+    lines.push('| Change | Status | APPROVAL | REVIEWER | TESTS | ORDER |');
+    lines.push('| --- | --- | --- | --- | --- | --- |');
     for (const changeKey of changeKeys) {
       const row = report.matrix[changeKey];
+      const statusCell = escapeTableCell(
+        sanitizeStatusLabel(options.changeDetails?.[changeKey]?.currentStatus),
+      );
       const cells = CONTROL_COLUMNS.map((control) => {
         const finding = row[control];
         return escapeTableCell(`${finding.status.toUpperCase()}: ${finding.reason}`);
       });
-      lines.push(`| ${formatIssueKey(changeKey, baseUrl, true)} | ${cells.join(' | ')} |`);
+      lines.push(
+        `| ${formatIssueKey(changeKey, baseUrl, true)} | ${statusCell} | ${cells.join(' | ')} |`,
+      );
     }
   }
 
@@ -122,14 +155,15 @@ export function buildEvidencePack(
   if (changeKeys.length === 0) {
     lines.push('_No changes found in this release._');
   } else {
-    lines.push('| Change | Approval Timestamp (ISO) | Transition |');
-    lines.push('| --- | --- | --- |');
+    lines.push('| Change | Status | Approval Timestamp (UTC) | Transition |');
+    lines.push('| --- | --- | --- | --- |');
     for (const changeKey of changeKeys) {
       const detail = options.changeDetails?.[changeKey];
-      const approvedAtCell = detail?.approvedAt ? escapeTableCell(detail.approvedAt) : 'N/A';
-      const transitionCell = detail?.transition ? escapeTableCell(detail.transition) : 'N/A';
+      const statusCell = escapeTableCell(sanitizeStatusLabel(detail?.currentStatus));
+      const approvedAtCell = escapeTableCell(formatApprovalTimestampUtc(detail?.approvedAt));
+      const transitionCell = escapeTableCell(sanitizeTransition(detail?.transition));
       lines.push(
-        `| ${formatIssueKey(changeKey, baseUrl, true)} | ${approvedAtCell} | ${transitionCell} |`,
+        `| ${formatIssueKey(changeKey, baseUrl, true)} | ${statusCell} | ${approvedAtCell} | ${transitionCell} |`,
       );
     }
   }
@@ -137,7 +171,7 @@ export function buildEvidencePack(
   lines.push('', '## Gaps & Non-Pass Findings', '');
 
   if (gaps.length === 0) {
-    lines.push('_No gaps or non-pass findings._');
+    lines.push('_No failing or unknown gaps._');
   } else {
     for (const gap of gaps) {
       lines.push(
@@ -155,6 +189,10 @@ export function buildEvidencePack(
         lines.push(`  - Notes: ${gap.notes.map(escapeInline).join('; ')}`);
       }
     }
+  }
+
+  if (report.counts.na > 0) {
+    lines.push('', `Not applicable: ${report.counts.na} checks (release unreleased)`);
   }
 
   if (report.notes.length > 0) {

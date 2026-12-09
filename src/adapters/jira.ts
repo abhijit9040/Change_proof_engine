@@ -35,6 +35,7 @@ export type JiraVersion = {
 export type JiraIssueRecord = {
   key: string;
   summary: string;
+  statusName?: string;
   assignee: RawJiraUser | null;
   reporter: RawJiraUser | null;
   linkedIssueKeys: string[];
@@ -305,7 +306,8 @@ export async function searchIssuesByFixVersion(
   }
 
   const jql = `project = ${validKey.value} AND fixVersion = "${escapeJqlString(versionName)}" ORDER BY key ASC`;
-  const fields = 'summary,assignee,reporter,labels,status,fixVersions,issuelinks';
+  // Never fetch issue summary over JQL: Jira free text is untrusted and excluded from outputs.
+  const fields = 'assignee,reporter,labels,status,fixVersions,issuelinks';
   const issues: JiraIssueRecord[] = [];
   const seenTokens = new Set<string>();
   let nextPageToken: string | undefined;
@@ -364,9 +366,12 @@ export async function searchIssuesByFixVersion(
       if (typeof item.key !== 'string') continue;
 
       const f = item.fields ?? {};
+      const statusObj = f.status as { name?: unknown } | undefined;
       issues.push({
         key: item.key,
-        summary: typeof f.summary === 'string' ? f.summary : '',
+        // Summary is intentionally omitted (blanked) to prevent Jira free-text prompt injection.
+        summary: '',
+        ...(typeof statusObj?.name === 'string' ? { statusName: statusObj.name } : {}),
         assignee: sanitizeUser(f.assignee),
         reporter: sanitizeUser(f.reporter),
         linkedIssueKeys: extractLinkedKeys(f.issuelinks),
