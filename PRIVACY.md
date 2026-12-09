@@ -1,0 +1,45 @@
+# Privacy Policy — ChangeProof
+
+**Provider:** `<COMPANY_NAME>`  
+**Support / Privacy Contact:** `<SUPPORT_EMAIL>`  
+
+This document describes strictly what the ChangeProof Forge app reads, writes, processes, and stores, verified directly against the application source code (`manifest.yml` and `src/`).
+
+## 1. Jira Data Read
+
+When checking release compliance (via Rovo actions or the project page **Releases** tab), ChangeProof executes Jira REST API v3 `GET` requests in the signed-in user's context (`api.asUser().requestJira`):
+
+- **Project versions & statuses**: Fix Version `name`, `released`, `releaseDate`, and `archived` flags (`/rest/api/3/project/{key}/versions`), plus project workflow status names (`/rest/api/3/project/{key}/statuses`).
+- **Release issues & links**: JQL search (`/rest/api/3/search/jql`) explicitly requests only `fields=assignee,reporter,labels,status,fixVersions,issuelinks` for the selected project and Fix Version (capped at 50 issues). It does **not** request issue `summary`, `description`, or `comment` fields.
+- **Linked `test-evidence` issues**: Batch JQL `key in (...)` lookup requests only `fields=labels,status` to verify whether a linked issue has the `test-evidence` label and is in a `Done` status category.
+- **Issue changelog transitions**: `/rest/api/3/issue/{key}/changelog` reads status change timestamps (`created`), `fromString`/`toString` status names, and transition `author.accountId`.
+- **Site base URL (optional UI/link formatting)**: `/rest/api/3/serverInfo` reads only the site `baseUrl` origin so Markdown evidence packs and UI links can link to issue keys.
+
+When running the **Setup check** or **Demo data** seeder on the Jira project page (`src/seed/setupCheck.ts` and `src/seed/run.ts`), ChangeProof also reads:
+
+- `/rest/api/3/field`, `/rest/api/3/issuetype/project`, `/rest/api/3/issueLinkType`, `/rest/api/3/project/{key}/role` (read-only setup diagnostics)
+- `/rest/api/3/myself` and `/rest/api/3/user/assignable/search` (to determine distinct assignee/author `accountId`s when seeding demo changes)
+- `/rest/api/3/issue/{key}/transitions` (to advance newly seeded demo issues through statuses)
+
+## 2. Data Minimized & Never Output
+
+- **In-memory PII stripping**: `src/adapters/jira.ts` maps Jira user objects (`assignee`, `reporter`, changelog transition `author`) to `{ accountId, displayName }` only and discards `emailAddress`, `avatarUrls`, `self`, and `timeZone` immediately inside the adapter.
+- **Zero PII / free text in outputs**: Rovo actions (`src/actions/handlers.ts`), evidence packs (`src/engine/evidencePack.ts`), dashboard resolvers (`src/seed/dashboardResolvers.ts`), and seeder results never output Jira issue summaries, descriptions, comments, user display names, email addresses, or `accountId` values. Output strings include only project/issue keys, sanitized version names (capped at 50 characters, control characters stripped), sanitized status names, timestamps, control verdict counts, and fixed remediation/limitation text.
+- **Fail-closed redaction guard**: `src/actions/redactionGuard.ts` validates every Rovo action, resolver, and seeder output before returning it, blocking any response that contains `@` characters, `accountId` strings/substrings, or UUID patterns.
+
+## 3. Jira Data Written
+
+- **Read-only compliance & Rovo path**: All Rovo actions (`listReleases`, `checkRelease`, `explainGap`, `generateEvidencePack`) and the **Releases** / **Setup check** dashboard tabs perform **zero writes**.
+- **Demo data seeder only (`src/seed/run.ts`)**: Writes occur **only** when a Jira user explicitly navigates to the **Demo data** tab on the project page, types the project key confirmation, and triggers seeding. The seeder never modifies or deletes pre-existing issues or Fix Versions; it only creates new demo Fix Versions (`POST /rest/api/3/version`), demo issues labeled `changeproof-demo` and linked `test-evidence` issues (`POST /rest/api/3/issue`), transitions on those newly created issues (`POST /rest/api/3/issue/{key}/transitions`), and issue links (`POST /rest/api/3/issueLink`) within that project.
+
+## 4. Where Data Goes (Zero External Egress)
+
+All data stays within Atlassian's Forge runtime (`nodejs24.x`) and your Jira Cloud site:
+
+- `manifest.yml` declares **no** `permissions.external` block.
+- Application code (`src/`) makes **no** `fetch()` or external HTTP calls to non-Atlassian hosts; all Jira API requests go exclusively through `@forge/api` (`requestJira`).
+- Resolver timing logs (`console.log` in `src/seed/dashboardResolvers.ts` and `src/seed/forgeResolver.ts`) emit only `{ fn, durationMs, issueCount, truncated }` with no issue keys, account IDs, names, or emails.
+
+## 5. Data Retention
+
+**Zero persistent retention.** ChangeProof declares no Forge storage scopes and uses no `@forge/kvs`, `@forge/sql`, legacy Forge `storage`, or external databases. Every compliance evaluation and evidence pack is computed statelessly in memory per request and discarded immediately after returning the response.

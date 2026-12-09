@@ -627,10 +627,23 @@ describe('Phase 3 Rovo action handlers', () => {
 
     if (checkOut.ok && gapOut.ok && packOut.ok) {
       assert.equal(checkOut.issueStatuses['CPDEM-1'].length <= 50, true);
+      assert.equal(
+        checkOut.limitations,
+        'Checks currently cover Jira status transitions and linked test-evidence issues only.',
+      );
+      assert.equal(
+        gapOut.limitations,
+        'Checks currently cover Jira status transitions and linked test-evidence issues only.',
+      );
       assert.match(checkOut.display, /\| Change \| APPROVAL \| REVIEWER \| TESTS \| ORDER \|/);
       assert.match(checkOut.display, /Control checks: pass=1, fail=2, unknown=0, na=1/);
       assert.match(checkOut.display, /A person other than the author must approve the change/);
-      assert.match(checkOut.display, /Evaluates Jira status transitions/);
+      assert.match(
+        checkOut.display,
+        /Checks currently cover Jira status transitions and linked test-evidence issues only\./,
+      );
+      assert.equal(/teamwork\s*graph|confluence/i.test(checkOut.display), false);
+      assert.equal(/teamwork\s*graph|confluence/i.test(gapOut.display), false);
 
       assert.match(gapOut.display, /\| Change \| APPROVAL \| REVIEWER \| TESTS \| ORDER \|/);
       assert.match(gapOut.display, /Control checks: pass=1, fail=2, unknown=0, na=1/);

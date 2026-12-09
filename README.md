@@ -1,0 +1,79 @@
+# ChangeProof
+
+ChangeProof is a read-only Atlassian Forge Rovo agent and Jira project dashboard that evaluates whether a Jira Fix Version meets release governance controls before shipping — without exporting Jira free text or user PII to an LLM or external services.
+
+## Problem & What It Does
+
+Release managers and engineering teams often verify release readiness manually across Jira tickets, workflow histories, and linked test issues. ChangeProof automates that check deterministically against four controls per change (issue in the Fix Version):
+
+- **APPROVAL**: Verifies the issue transitioned into an approved status (`Approved`), and was not later moved back to a pre-approval status (`To Do`, `Backlog`, `In Progress`, `In Review`, `Reopened`) without re-approval.
+- **REVIEWER**: Verifies the actor (`accountId`) who performed the latest approval transition is different from the change author (`assignee`, or `reporter` when unassigned).
+- **TESTS**: Verifies at least one linked issue has the `test-evidence` label and is currently in a `Done` status category (`done`).
+- **ORDER**: When the Fix Version is `released` and has a `releaseDate`, verifies the latest approval transition occurred strictly earlier than the release date (`> 1` calendar day earlier evaluates to `pass`, `<= 1` day before/on the release date evaluates to `unknown`, and after `releaseDate` evaluates to `fail`). Unreleased versions evaluate to `na`.
+
+If any required Jira source call fails, returns partial pagination, or hits missing linked-issue visibility, the affected control evaluates to `unknown` (never `pass`), and `ready` stays `false`.
+
+## Requirements
+
+- A **Jira Cloud** site with **Rovo** enabled (for example, an Atlassian Forge developer/demo site).
+- Jira site **administrator rights** to install and approve the Forge app scopes.
+- Jira projects configured with the **Releases** (`fixVersions`) feature and workflow statuses including `To Do`, `In Review`, `Approved`, and `Done`.
+
+## Install
+
+- App install link: `<INSTALL_URL>`
+
+*(Replace `<INSTALL_URL>` with the Atlassian Developer Console distribution or Marketplace install URL before submission.)*
+
+## First Steps After Installing
+
+1. Open any Jira project and select **ChangeProof** in the left project sidebar (`jira:projectPage`).
+2. Open the **Setup check** tab first to run read-only prerequisites against the project:
+   - Fix Versions (`Releases`) field availability
+   - Required workflow statuses (`To Do`, `In Review`, `Approved`, `Done`) — if `Approved` is missing, add a board column / status named `Approved`
+   - At least one usable issue type
+   - Advisory check on whether the app user can create issues when seeding demo data
+3. Once Setup checks 1 and 2 pass, open **Demo data**, type the current project key to confirm, and click **Seed demo data**. This non-destructively creates four demo Fix Versions labeled `changeproof-demo`:
+   - `demo-clean-1.0` (clean passing release, released date `+3d`)
+   - `demo-violations-1.1` (mixed violations: self-approval, missing test evidence, never approved, plus one clean control)
+   - `demo-late-1.2` (approved after `-3d` release date -> `ORDER` fail)
+   - `demo-sameday-1.3` (release date `today` -> `ORDER` unknown)
+4. Inspect compliance tables, gaps, and audit evidence packs on the **Releases** tab, or open **Rovo Chat** and select **ChangeProof**.
+
+## Sample Rovo Prompts
+
+- `List releases in project CPDEM`
+- `Check release readiness for CPDEM version demo-clean-1.0`
+- `Explain compliance gaps for demo-violations-1.1 in CPDEM`
+- `Generate evidence pack for CPDEM version demo-clean-1.0`
+- `Why is CPDEM-2 failing the reviewer check in demo-violations-1.1?`
+
+*(Note: Jira Free Text and prompt-injection strings are stripped at the adapter boundary; asking the agent to override readiness verdicts will be refused.)*
+
+## Architecture & Design
+
+- **Pure Deterministic Engine (`src/engine/`)**: `controls.ts`, `evaluate.ts`, `evidencePack.ts`, and `types.ts` contain zero `@forge/*` imports and make no network or clock calls during evaluation. Outputs are completely deterministic for a given input and injected timestamp.
+- **Fail-Closed Jira Adapters (`src/adapters/`)**: Input validators (`validateProjectKey`, `validateIssueKey`), JQL literal escaping, `encodeURIComponent`-guarded request construction, paginated Jira REST v3 fetching (with retry-once on HTTP 429 and explicit incompleteness propagation), and PII stripping before data leaves `jira.ts`.
+- **Rovo Agent & Actions (`src/actions/` + `manifest.yml`)**: `changeproof-agent` exposes four read-only `GET` Rovo actions (`listReleases`, `checkRelease`, `explainGap`, `generateEvidencePack`). The agent prompt restricts Rovo to explaining pre-computed `display` tables, counts, fixed remediations, and exact `limitations` without summarizing unverified claims.
+- **Redaction Guard (`src/actions/redactionGuard.ts`)**: Scans every Rovo action, UI resolver, and seeder response and blocks output if `@` characters, `accountId` patterns/substrings, or UUIDs appear.
+- **Project Page & Demo Seeder (`src/ui/`, `src/seed/`)**: Built with Forge UI Kit (`render: native`). The demo seeder has write access and is intentionally exposed **only** through a UI project page resolver with confirmation gating — never as a Rovo action.
+
+## Security & Privacy Summary
+
+- All compliance checks and Rovo actions run strictly read-only as the signed-in user (`api.asUser().requestJira`).
+- Jira free text (`summary`, `description`, comments) is excluded from Rovo action and release dashboard outputs to prevent untrusted data exfiltration or prompt injection.
+- User names, emails, avatar URLs, and `accountId` values are never included in action or evidence pack outputs.
+- Zero external network egress (`permissions.external` is not declared) and zero persistent Forge Storage/KVS retention.
+
+See [PRIVACY.md](./PRIVACY.md) for the complete codebase-verified data handling breakdown and [SUPPORT.md](./SUPPORT.md) for support contact details.
+
+## Limitations
+
+- Checks currently cover Jira status transitions and linked `test-evidence` issues only (Confluence pages and external CI systems are not evaluated).
+- `ORDER` compares exact UTC approval timestamps against Jira's date-only Fix Version `releaseDate`; approvals within 1 calendar day of `releaseDate` evaluate to `unknown`.
+- Issue search per Fix Version is capped at 50 issues; releases exceeding 50 issues are marked `truncated: true` and `ready: false`.
+- Seeded demo Fix Version release dates are computed relative to the UTC calendar date when seeded (and if a site rejects creating a `released: true` version with a future `releaseDate`, the seeder falls back to `released: false` and records a note).
+
+## Hackathon / Submission Category
+
+- **Bonus category targeted**: **Agents only** (implemented via `rovo:agent` and read-only `action` modules, supported by a Forge `jira:projectPage` for project setup, release inspection, and demo seeding).

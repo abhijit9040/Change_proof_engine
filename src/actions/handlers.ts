@@ -20,7 +20,7 @@ export const ROVO_ACTION_MAX_BYTES = 5 * 1024 * 1024;
 export const DEFAULT_EVIDENCE_PACK_MAX_BYTES = 4_000_000;
 
 const LIMITATIONS_NOTE =
-  'Evaluates Jira status transitions and linked test-evidence issues only; Confluence and Teamwork Graph checks are not active.';
+  'Checks currently cover Jira status transitions and linked test-evidence issues only.';
 
 export type ActionErrorPayload = {
   code: string;

@@ -127,24 +127,24 @@ describe('guardProbeSections', () => {
     });
   });
 
-  it('allows GraphQL classification strings with @ in calls while blocking real emails in calls and any @ in pipeline', () => {
+  it('allows bracketed error tokens with @ in calls while blocking real emails in calls and any @ in pipeline', () => {
     const guarded = guardProbeSections({
       calls: [
         {
-          name: 'f_teamwork_graph_attempt1',
-          graphqlErrors: [{ message: 'Validation error of type FieldUndefined@[jiraWorkItem]', classification: 'ValidationError' }],
+          name: 'c_jql_search',
+          apiErrors: [{ message: 'Validation error of type FieldUndefined@[fieldName]', classification: 'ValidationError' }],
         },
       ],
       pipeline: {
         ok: true,
-        note: 'FieldUndefined@[jiraWorkItem]',
+        note: 'FieldUndefined@[fieldName]',
       },
     });
 
     assert.deepEqual(guarded.calls, [
       {
-        name: 'f_teamwork_graph_attempt1',
-        graphqlErrors: [{ message: 'Validation error of type FieldUndefined@[jiraWorkItem]', classification: 'ValidationError' }],
+        name: 'c_jql_search',
+        apiErrors: [{ message: 'Validation error of type FieldUndefined@[fieldName]', classification: 'ValidationError' }],
       },
     ]);
     assert.deepEqual(guarded.pipeline, {

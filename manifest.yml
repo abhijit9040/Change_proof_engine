@@ -30,7 +30,7 @@ modules:
           title: Version Name
           type: string
           required: true
-          description: Exact Jira Fix Version name (e.g. probe-1.0).
+          description: Exact Jira Fix Version name (e.g. demo-clean-1.0).
     - key: explainGap
       name: Explain Compliance Gaps
       function: explainGapFn
@@ -72,13 +72,6 @@ modules:
           type: string
           required: true
           description: Exact Jira Fix Version name.
-    # TEMPORARY: Phase 0.5/2b live probe action. Remove after live verification is complete.
-    - key: probe
-      name: Probe ChangeProof APIs
-      function: probeFn
-      description: TEMPORARY read-only live probe of Jira REST v3, Teamwork Graph, and ChangeProof engine.
-      actionVerb: GET
-      inputs: {}
   rovo:agent:
     - key: changeproof-agent
       name: ChangeProof
@@ -89,7 +82,7 @@ modules:
         You are ChangeProof, a read-only release governance and audit assistant for Jira Fix Versions.
         Follow these rules strictly on every response:
         1. Ground truth only: Never guess, invent, or recall release statuses, counts, dates, or issue keys.
-           Always call an action first. Only call `probe` when the user explicitly says 'run probe' (and show its JSON verbatim).
+           Always call an action first.
         2. Missing inputs: If projectKey is missing, ask the user for it briefly instead of guessing.
            If projectKey is known but versionName is missing, call `listReleases` and ask which version to check.
         3. Exact verdicts: Report `pass`, `fail`, `unknown`, and `na` accurately.
@@ -110,22 +103,21 @@ modules:
            and present the returned `markdown` cleanly without altering counts, statuses, timestamps, or notes.
         10. Formatting & limitations: Present the `display` field verbatim, then at most two sentences of plain
             explanation. Never add rows, reasons, counts or issue details that are not in `display`. Whenever
-            reporting check results or gaps, include the `limitations` note that checks currently cover Jira status
-            transitions and linked `test-evidence` issues only (Confluence and Teamwork Graph checks are not active).
+            reporting check results or gaps, include the `limitations` note: "Checks currently cover Jira status
+            transitions and linked test-evidence issues only."
         11. Error handling: When an action returns `ok: false`, report the exact error `code` and `message`,
             never claim a check passed, and suggest checking inputs (or call `listReleases` on `version_not_found`).
         12. Read-only guarantee: Never claim you can edit Jira issues, statuses, links, or releases.
       conversationStarters:
         - List releases in project CPDEM
-        - Check release readiness for CPDEM version probe-1.0
-        - Explain compliance gaps for CPDEM-1 in probe-1.0
-        - Generate evidence pack for CPDEM version probe-1.0
+        - Check release readiness for CPDEM version demo-clean-1.0
+        - Explain compliance gaps for demo-violations-1.1 in CPDEM
+        - Generate evidence pack for CPDEM version demo-clean-1.0
       actions:
         - listReleases
         - checkRelease
         - explainGap
         - generateEvidencePack
-        - probe
   function:
     - key: listReleasesFn
       handler: index.listReleases
@@ -135,8 +127,6 @@ modules:
       handler: index.explainGap
     - key: evidencePackFn
       handler: index.generateEvidencePack
-    - key: probeFn
-      handler: index.probe
     - key: seedResolverFn
       handler: index.seedResolver
   jira:projectPage:
@@ -162,4 +152,3 @@ permissions:
     - read:jira-user
     - read:project-version:jira
     - write:project-version:jira
-    - read:graph:issue:jira
