@@ -3,6 +3,11 @@ import { validateProjectKey, type JiraResponse } from '../adapters/jira';
 import { isApprovedStatus } from '../engine/controls';
 import type { SeedJiraRequester, SeedRequesters } from './run';
 
+const RELEASES_FIX_TEXT =
+  'Click "+" at the end of the space tab row, select Releases, then click Add to navigation.';
+const APPROVED_STATUS_FIX_TEXT =
+  'Rename the middle column to "Approved" (or add one with that exact name), keeping To Do, In Review, and Done.';
+
 export type SetupCheckStatus = 'pass' | 'fail';
 
 export type SetupCheckItem = {
@@ -115,7 +120,7 @@ async function checkReleasesAvailable(
         id: 'releases_field',
         label: 'Releases feature and Fix versions field available',
         status: 'fail',
-        fix: 'Enable Releases in Project settings > Features',
+        fix: RELEASES_FIX_TEXT,
       };
     }
   }
@@ -127,7 +132,7 @@ async function checkReleasesAvailable(
       id: 'releases_field',
       label: 'Releases feature and Fix versions field available',
       status: 'fail',
-      fix: 'Enable Releases in Project settings > Features',
+      fix: RELEASES_FIX_TEXT,
     };
   }
 
@@ -155,7 +160,7 @@ async function checkReleasesAvailable(
           id: 'releases_field',
           label: 'Releases feature and Fix versions field available',
           status: 'fail',
-          fix: 'Enable Releases or add the Fix versions field in Project settings > Features',
+          fix: RELEASES_FIX_TEXT,
         };
       }
       return {
@@ -178,7 +183,7 @@ async function checkReleasesAvailable(
         id: 'releases_field',
         label: 'Releases feature and Fix versions field available',
         status: 'fail',
-        fix: 'Enable the Fix versions system field in Jira.',
+        fix: RELEASES_FIX_TEXT,
       };
     }
   }
@@ -214,7 +219,7 @@ export async function checkProjectSetup(
           id: 'workflow_statuses',
           label: 'Required statuses (To Do, In Review, Approved, Done)',
           status: 'fail',
-          fix: 'Add a column named Approved on the board',
+          fix: APPROVED_STATUS_FIX_TEXT,
         },
         {
           id: 'issue_type',
@@ -276,7 +281,7 @@ export async function checkProjectSetup(
             label: 'Required statuses (To Do, In Review, Approved, Done)',
             status: 'fail',
             fix: missingStatuses.includes('Approved')
-              ? 'Add a column named Approved on the board'
+              ? APPROVED_STATUS_FIX_TEXT
               : `Add the missing board columns: ${missingStatuses.join(', ')}`,
           };
 
@@ -356,7 +361,7 @@ export async function checkProjectSetup(
           id: 'workflow_statuses',
           label: 'Required statuses (To Do, In Review, Approved, Done)',
           status: 'fail',
-          fix: 'Add a column named Approved on the board',
+          fix: APPROVED_STATUS_FIX_TEXT,
         },
         {
           id: 'issue_type',

@@ -2,6 +2,26 @@
 
 ChangeProof is a read-only Atlassian Forge Rovo agent and Jira project dashboard that evaluates whether a Jira Fix Version meets release governance controls before shipping — without exporting Jira free text or user PII to an LLM or external services.
 
+## Judge quick start
+
+> **Compatibility note:** The **ChangeProof** project page (Setup check, Demo data seeder, and Releases dashboard) works on any Jira Cloud site **without** Rovo. The conversational **ChangeProof** agent requires a **Rovo-enabled** Jira Cloud site.
+
+> **Write behavior:** All compliance checks, Setup checks, dashboard tabs, and Rovo actions are strictly read-only. The **Demo data** seeder is the **only** component that writes to Jira, and it runs **only when you click Seed demo data and Confirm seed**.
+
+1. **Install the app**: Open `<INSTALL_URL>` and install ChangeProof onto your Jira Cloud site as a site administrator.
+2. **Create a test space**: In Jira, create a new **team-managed Kanban** space (use any space key, referred to below as `<KEY>`).
+3. **Add the `Approved` column**: Open the space board settings/columns and rename the middle column to `Approved` (or add a column with that exact name), keeping `To Do`, `In Review`, and `Done`.
+4. **Enable Releases**: Click **`+`** at the end of the space tab row, select **Releases**, and click **Add to navigation**.
+5. **Run Setup check**: Open the **ChangeProof** tab in the space navigation, switch to **Setup check**, and verify all 4 checks are green (`pass`).
+6. **Seed demo data** *(runs only on click)*: Open **Demo data**, type `<KEY>` into the confirmation field, click **Seed demo data**, then click **Confirm seed**. This creates 4 non-destructive Fix Versions labeled `changeproof-demo` (`demo-clean-1.0`, `demo-violations-1.1`, `demo-late-1.2`, and `demo-sameday-1.3`):
+   - Seeded release dates are computed relative to the UTC seed day: `demo-late-1.2` (`-3d`) and `demo-sameday-1.3` (`today`) keep their expected outcomes (`ORDER` fail and `ORDER` unknown), and `demo-violations-1.1` stays unreleased (`ORDER` na).
+7. **Inspect the Releases dashboard**: Open the **Releases** tab and pick `demo-violations-1.1` from the dropdown to see the changes × controls table, exact failure gaps/remediations, and the Markdown evidence pack.
+8. **Try Rovo chat** *(requires a Rovo-enabled site)*: Open Rovo Chat, select **ChangeProof**, and run any of these prompts (replacing `<KEY>` with your space key):
+   - `List releases in <KEY>`
+   - `Check release readiness for <KEY> version demo-clean-1.0`
+   - `Explain compliance gaps for demo-violations-1.1 in <KEY>`
+   - `Generate evidence pack for <KEY> version demo-clean-1.0`
+
 ## Problem & What It Does
 
 Release managers and engineering teams often verify release readiness manually across Jira tickets, workflow histories, and linked test issues. ChangeProof automates that check deterministically against four controls per change (issue in the Fix Version):
@@ -42,11 +62,13 @@ If any required Jira source call fails, returns partial pagination, or hits miss
 
 ## Sample Rovo Prompts
 
-- `List releases in project CPDEM`
-- `Check release readiness for CPDEM version demo-clean-1.0`
-- `Explain compliance gaps for demo-violations-1.1 in CPDEM`
-- `Generate evidence pack for CPDEM version demo-clean-1.0`
-- `Why is CPDEM-2 failing the reviewer check in demo-violations-1.1?`
+*(Requires a Rovo-enabled Jira Cloud site; replace `<KEY>` with your space key.)*
+
+- `List releases in project <KEY>`
+- `Check release readiness for <KEY> version demo-clean-1.0`
+- `Explain compliance gaps for demo-violations-1.1 in <KEY>`
+- `Generate evidence pack for <KEY> version demo-clean-1.0`
+- `Are we ready?` *(agent asks you for the project key)*
 
 *(Note: Jira Free Text and prompt-injection strings are stripped at the adapter boundary; asking the agent to override readiness verdicts will be refused.)*
 
@@ -56,7 +78,7 @@ If any required Jira source call fails, returns partial pagination, or hits miss
 - **Fail-Closed Jira Adapters (`src/adapters/`)**: Input validators (`validateProjectKey`, `validateIssueKey`), JQL literal escaping, `encodeURIComponent`-guarded request construction, paginated Jira REST v3 fetching (with retry-once on HTTP 429 and explicit incompleteness propagation), and PII stripping before data leaves `jira.ts`.
 - **Rovo Agent & Actions (`src/actions/` + `manifest.yml`)**: `changeproof-agent` exposes four read-only `GET` Rovo actions (`listReleases`, `checkRelease`, `explainGap`, `generateEvidencePack`). The agent prompt restricts Rovo to explaining pre-computed `display` tables, counts, fixed remediations, and exact `limitations` without summarizing unverified claims.
 - **Redaction Guard (`src/actions/redactionGuard.ts`)**: Scans every Rovo action, UI resolver, and seeder response and blocks output if `@` characters, `accountId` patterns/substrings, or UUIDs appear.
-- **Project Page & Demo Seeder (`src/ui/`, `src/seed/`)**: Built with Forge UI Kit (`render: native`). The demo seeder has write access and is intentionally exposed **only** through a UI project page resolver with confirmation gating — never as a Rovo action.
+- **Project Page & Demo Seeder (`src/ui/`, `src/seed/`)**: Built with Forge UI Kit (`render: native`). The demo seeder (`src/seed/run.ts`) is the **only** writer in the app and executes **only** when a user explicitly clicks **Seed demo data** and **Confirm seed** on the project page — never as a Rovo action.
 
 ## Security & Privacy Summary
 

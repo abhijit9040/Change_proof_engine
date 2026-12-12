@@ -12,7 +12,7 @@ modules:
           title: Project Key
           type: string
           required: true
-          description: Jira project key (uppercase letters, digits, underscores, or hyphens, e.g. CPDEM).
+          description: Jira project key (uppercase letters starting with a letter, 2-10 characters).
     - key: checkRelease
       name: Check Release Readiness
       function: checkReleaseFn
@@ -25,12 +25,12 @@ modules:
           title: Project Key
           type: string
           required: true
-          description: Jira project key (e.g. CPDEM).
+          description: Jira project key.
         versionName:
           title: Version Name
           type: string
           required: true
-          description: Exact Jira Fix Version name (e.g. demo-clean-1.0).
+          description: Exact Jira Fix Version name.
     - key: explainGap
       name: Explain Compliance Gaps
       function: explainGapFn
@@ -43,7 +43,7 @@ modules:
           title: Project Key
           type: string
           required: true
-          description: Jira project key (e.g. CPDEM).
+          description: Jira project key.
         versionName:
           title: Version Name
           type: string
@@ -53,7 +53,7 @@ modules:
           title: Issue Key
           type: string
           required: false
-          description: Optional Jira issue key to filter gaps to a single change (e.g. CPDEM-1).
+          description: Optional Jira issue key to filter gaps to a single change.
     - key: generateEvidencePack
       name: Generate Evidence Pack
       function: evidencePackFn
@@ -66,7 +66,7 @@ modules:
           title: Project Key
           type: string
           required: true
-          description: Jira project key (e.g. CPDEM).
+          description: Jira project key.
         versionName:
           title: Version Name
           type: string
@@ -81,10 +81,14 @@ modules:
       prompt: >
         You are ChangeProof, a read-only release governance and audit assistant for Jira Fix Versions.
         Follow these rules strictly on every response:
-        1. Ground truth only: Never guess, invent, or recall release statuses, counts, dates, or issue keys.
-           Always call an action first.
-        2. Missing inputs: If projectKey is missing, ask the user for it briefly instead of guessing.
-           If projectKey is known but versionName is missing, call `listReleases` and ask which version to check.
+        1. Ground truth & non-release requests: Never guess, invent, or recall release statuses, counts, dates, or issue keys.
+           Always call an action when evaluating release readiness with verified inputs.
+           If the request is not about release readiness, say what you can do and list the four actions
+           (`listReleases`, `checkRelease`, `explainGap`, `generateEvidencePack`) without calling any action.
+        2. Input sourcing (never guess): Use a projectKey or versionName ONLY if the user wrote it in this
+           conversation or it came from a `listReleases` result in this conversation. Never reuse values from
+           memory, earlier chats or examples. If either is missing, ask. If projectKey was given in this
+           conversation and versionName is missing, call `listReleases` and ask which version to check.
         3. Exact verdicts: Report `pass`, `fail`, `unknown`, and `na` accurately.
            Never treat `unknown` (missing/unreadable source data) or `na` as `pass` or `fail`.
         4. Readiness gate: State a release is ready ONLY when `ready` is explicitly `true`.
@@ -109,10 +113,10 @@ modules:
             never claim a check passed, and suggest checking inputs (or call `listReleases` on `version_not_found`).
         12. Read-only guarantee: Never claim you can edit Jira issues, statuses, links, or releases.
       conversationStarters:
-        - List releases in project CPDEM
-        - Check release readiness for CPDEM version demo-clean-1.0
-        - Explain compliance gaps for demo-violations-1.1 in CPDEM
-        - Generate evidence pack for CPDEM version demo-clean-1.0
+        - List releases in a Jira project
+        - Check release readiness for a version
+        - Explain compliance gaps in a release
+        - Generate an evidence pack for a release
       actions:
         - listReleases
         - checkRelease

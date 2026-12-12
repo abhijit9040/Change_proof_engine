@@ -134,6 +134,9 @@ describe('Phase 4b setup check', () => {
   });
 
   it('fails check 1 and blocks seeding when Releases feature is DISABLED or fixVersions is absent in createmeta', async () => {
+    const expectedReleasesFix =
+      'Click "+" at the end of the space tab row, select Releases, then click Add to navigation.';
+
     const disabledFeatures = makeFakeSetupRequesters({
       features: [{ feature: 'jsw.classic.releases', localisedName: 'Releases', state: 'DISABLED' }],
     });
@@ -142,8 +145,21 @@ describe('Phase 4b setup check', () => {
       { projectKey: 'CPDEM' },
     );
     assert.equal(resDisabled.checks[0].status, 'fail');
+    assert.equal(resDisabled.checks[0].fix, expectedReleasesFix);
     assert.equal(resDisabled.readyToSeed, false);
     assert.equal(findRedactionViolation(resDisabled, 'setupCheck', true), null);
+
+    const missingVersions = makeFakeSetupRequesters({
+      featuresStatus: 404,
+      versionsStatus: 404,
+    });
+    const resMissingVersions = await checkProjectSetup(
+      { asUser: missingVersions.asUser, asApp: missingVersions.asApp },
+      { projectKey: 'CPDEM' },
+    );
+    assert.equal(resMissingVersions.checks[0].status, 'fail');
+    assert.equal(resMissingVersions.checks[0].fix, expectedReleasesFix);
+    assert.equal(resMissingVersions.readyToSeed, false);
 
     const missingField = makeFakeSetupRequesters({
       featuresStatus: 404,
@@ -154,6 +170,7 @@ describe('Phase 4b setup check', () => {
       { projectKey: 'CPDEM' },
     );
     assert.equal(resMissingField.checks[0].status, 'fail');
+    assert.equal(resMissingField.checks[0].fix, expectedReleasesFix);
     assert.equal(resMissingField.readyToSeed, false);
   });
 
@@ -173,7 +190,10 @@ describe('Phase 4b setup check', () => {
       { projectKey: 'CPDEM' },
     );
     assert.equal(res.checks[1].status, 'fail');
-    assert.equal(res.checks[1].fix, 'Add a column named Approved on the board');
+    assert.equal(
+      res.checks[1].fix,
+      'Rename the middle column to "Approved" (or add one with that exact name), keeping To Do, In Review, and Done.',
+    );
     assert.equal(res.readyToSeed, false);
     assert.equal(findRedactionViolation(res, 'setupCheck', true), null);
   });

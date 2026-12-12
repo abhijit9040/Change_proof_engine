@@ -30,7 +30,7 @@ When running the **Setup check** or **Demo data** seeder on the Jira project pag
 ## 3. Jira Data Written
 
 - **Read-only compliance & Rovo path**: All Rovo actions (`listReleases`, `checkRelease`, `explainGap`, `generateEvidencePack`) and the **Releases** / **Setup check** dashboard tabs perform **zero writes**.
-- **Demo data seeder only (`src/seed/run.ts`)**: Writes occur **only** when a Jira user explicitly navigates to the **Demo data** tab on the project page, types the project key confirmation, and triggers seeding. The seeder never modifies or deletes pre-existing issues or Fix Versions; it only creates new demo Fix Versions (`POST /rest/api/3/version`), demo issues labeled `changeproof-demo` and linked `test-evidence` issues (`POST /rest/api/3/issue`), transitions on those newly created issues (`POST /rest/api/3/issue/{key}/transitions`), and issue links (`POST /rest/api/3/issueLink`) within that project.
+- **Demo data seeder is the only writer (`src/seed/run.ts`)**: `src/seed/run.ts` is the only code in the app that performs Jira writes, and it runs **only when a user clicks Seed demo data and Confirm seed** in the **Demo data** tab on the project page (after typing the project key confirmation). It never modifies or deletes pre-existing issues or Fix Versions; it only creates new demo Fix Versions (`POST /rest/api/3/version`), demo issues labeled `changeproof-demo` and linked `test-evidence` issues (`POST /rest/api/3/issue`), transitions on those newly created issues (`POST /rest/api/3/issue/{key}/transitions`), and issue links (`POST /rest/api/3/issueLink`) within that project.
 
 ## 4. Where Data Goes (Zero External Egress)
 
