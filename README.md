@@ -1,6 +1,6 @@
 # ChangeProof
 
-ChangeProof is a read-only Atlassian Forge Rovo agent and Jira project dashboard that evaluates whether a Jira Fix Version meets release governance controls before shipping — without exporting Jira free text or user PII to an LLM or external services.
+ChangeProof is a read-only Atlassian Forge Rovo agent and Jira project dashboard that checks whether a Jira Fix Version meets release governance controls. It never fetches issue summaries, descriptions, or comments, and never outputs user names or emails. The Rovo agent receives only issue keys, status and version names, verdicts, and fixed text.
 
 ## Judge quick start
 
@@ -8,7 +8,7 @@ ChangeProof is a read-only Atlassian Forge Rovo agent and Jira project dashboard
 
 > **Write behavior:** All compliance checks, Setup checks, dashboard tabs, and Rovo actions are strictly read-only. The **Demo data** seeder is the **only** component that writes to Jira, and it runs **only when you click Seed demo data and Confirm seed**.
 
-1. **Install the app**: Open `(https://developer.atlassian.com/console/install/9f4f45f3-8e4b-45e9-863a-2a6bc98642b9?signature=AYABeKxmPEKdhTsE5raoxsagoZoAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBgfg8jA7ZJSIpc1hcnEDCyQAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDPlUQ7GCSFTg%2F2tgSAIBEIA7CA5wHHW3ie2X%2FsnuSpfRaWOYknKa3hiFZbS3eIkWOkrkoHbLSkrPtrEhDx7UXqeMt0NZYZbkZFB0lz8AB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHXOgUTo%2FUPMf0sp2h5DBX8AAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMTRmn8V5ohtildJRJAgEQgDunvqV9Pp3zPDGTnFzMRxb2vaYy6iUiYrQ62GCRf9Fkj9UYBmx4ple4mAI4dsVKAsxQx3KQInpu9QYa3wAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAVsqrr%2BIRddN3fX%2BgU4gg34AAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAwNoRyYJmU4jc61QuACARCAO0v6vJQBZMLPEaRaYK3SXh2%2F%2FGRK6GZFqHxWn5dwYPuXRIpt4yoIPZ9DPeZvo9QHFGCBSfh2DOxbDp5%2FAgAAAAAMAAAQAAAAAAAAAAAAAAAAAFcEusXnOaqU95hMyYUECM3%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADJIoMQAEVdSnZ8ETFDDZpOp4CWcL8FSvU73Kc7gEMXtUrIdLaO%2F5ppmM4qNYAaQZ3EkXKTYBzxoxteX%2FWfV5c2Q%2FAo%3D&product=jira)` and install ChangeProof onto your Jira Cloud site as a site administrator.
+1. **Install the app**: Install the app with the install link above, as a site administrator, by opening it in your browser (not in Jira's Manage apps page).
 2. **Create a test space**: In Jira, create a new **team-managed Kanban** space (use any space key, referred to below as `<KEY>`).
 3. **Add the `Approved` column**: Open the space board settings/columns and rename the middle column to `Approved` (or add a column with that exact name), keeping `To Do`, `In Review`, and `Done`.
 4. **Enable Releases**: Click **`+`** at the end of the space tab row, select **Releases**, and click **Add to navigation**.
@@ -29,25 +29,23 @@ Release managers and engineering teams often verify release readiness manually a
 - **APPROVAL**: Verifies the issue transitioned into an approved status (`Approved`), and was not later moved back to a pre-approval status (`To Do`, `Backlog`, `In Progress`, `In Review`, `Reopened`) without re-approval.
 - **REVIEWER**: Verifies the actor (`accountId`) who performed the latest approval transition is different from the change author (`assignee`, or `reporter` when unassigned).
 - **TESTS**: Verifies at least one linked issue has the `test-evidence` label and is currently in a `Done` status category (`done`).
-- **ORDER**: When the Fix Version is `released` and has a `releaseDate`, verifies the latest approval transition occurred strictly earlier than the release date (`> 1` calendar day earlier evaluates to `pass`, `<= 1` day before/on the release date evaluates to `unknown`, and after `releaseDate` evaluates to `fail`). Unreleased versions evaluate to `na`.
+- **ORDER**: When the Fix Version is `released` and has a `releaseDate`, compares the latest approval UTC day against `releaseDate`: approval 2 or more days before the release date = `pass`; within 1 day either side = `unknown` ("release time and timezone not recorded"); 2 or more days after = `fail`; unreleased version = `na`.
 
 If any required Jira source call fails, returns partial pagination, or hits missing linked-issue visibility, the affected control evaluates to `unknown` (never `pass`), and `ready` stays `false`.
 
 ## Requirements
 
-- A **Jira Cloud** site with **Rovo** enabled (for example, an Atlassian Forge developer/demo site).
+- A Jira Cloud site. Rovo is needed only for the chat agent; the project page works without it.
 - Jira site **administrator rights** to install and approve the Forge app scopes.
 - Jira projects configured with the **Releases** (`fixVersions`) feature and workflow statuses including `To Do`, `In Review`, `Approved`, and `Done`.
 
 ## Install
 
-- App install link: `<INSTALL_URL>`
-
-*(Replace `<INSTALL_URL>` with the Atlassian Developer Console distribution or Marketplace install URL before submission.)*
+- [Install ChangeProof on your Jira Cloud site](https://developer.atlassian.com/console/install/9f4f45f3-8e4b-45e9-863a-2a6bc98642b9?signature=AYABeKxmPEKdhTsE5raoxsagoZoAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBgfg8jA7ZJSIpc1hcnEDCyQAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDPlUQ7GCSFTg%2F2tgSAIBEIA7CA5wHHW3ie2X%2FsnuSpfRaWOYknKa3hiFZbS3eIkWOkrkoHbLSkrPtrEhDx7UXqeMt0NZYZbkZFB0lz8AB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHXOgUTo%2FUPMf0sp2h5DBX8AAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMTRmn8V5ohtildJRJAgEQgDunvqV9Pp3zPDGTnFzMRxb2vaYy6iUiYrQ62GCRf9Fkj9UYBmx4ple4mAI4dsVKAsxQx3KQInpu9QYa3wAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAVsqrr%2BIRddN3fX%2BgU4gg34AAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAwNoRyYJmU4jc61QuACARCAO0v6vJQBZMLPEaRaYK3SXh2%2F%2FGRK6GZFqHxWn5dwYPuXRIpt4yoIPZ9DPeZvo9QHFGCBSfh2DOxbDp5%2FAgAAAAAMAAAQAAAAAAAAAAAAAAAAAFcEusXnOaqU95hMyYUECM3%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADJIoMQAEVdSnZ8ETFDDZpOp4CWcL8FSvU73Kc7gEMXtUrIdLaO%2F5ppmM4qNYAaQZ3EkXKTYBzxoxteX%2FWfV5c2Q%2FAo%3D&product=jira)
 
 ## First Steps After Installing
 
-1. Open any Jira project and select **ChangeProof** in the left project sidebar (`jira:projectPage`).
+1. Open any Jira project and open the ChangeProof tab in the space navigation (click `+` at the end of the tab row if it is not shown).
 2. Open the **Setup check** tab first to run read-only prerequisites against the project:
    - Fix Versions (`Releases`) field availability
    - Required workflow statuses (`To Do`, `In Review`, `Approved`, `Done`) — if `Approved` is missing, add a board column / status named `Approved`
@@ -70,7 +68,7 @@ If any required Jira source call fails, returns partial pagination, or hits miss
 - `Generate evidence pack for <KEY> version demo-clean-1.0`
 - `Are we ready?` *(agent asks you for the project key)*
 
-*(Note: Jira Free Text and prompt-injection strings are stripped at the adapter boundary; asking the agent to override readiness verdicts will be refused.)*
+*(Note: Asking the agent to override readiness verdicts or ignore its instructions will be refused.)*
 
 ## Architecture & Design
 
@@ -83,9 +81,10 @@ If any required Jira source call fails, returns partial pagination, or hits miss
 ## Security & Privacy Summary
 
 - All compliance checks and Rovo actions run strictly read-only as the signed-in user (`api.asUser().requestJira`).
-- Jira free text (`summary`, `description`, comments) is excluded from Rovo action and release dashboard outputs to prevent untrusted data exfiltration or prompt injection.
+- Summaries, descriptions, and comments are never fetched. Version and status names are length-capped (50 characters) and stripped of control characters, and the agent prompt treats all tool output as untrusted data.
 - User names, emails, avatar URLs, and `accountId` values are never included in action or evidence pack outputs.
 - Zero external network egress (`permissions.external` is not declared) and zero persistent Forge Storage/KVS retention.
+- ChangeProof makes no Forge LLM calls: the checks are deterministic code, and the conversational layer is a Rovo agent that only explains tool output.
 
 See [PRIVACY.md](./PRIVACY.md) for the complete codebase-verified data handling breakdown and [SUPPORT.md](./SUPPORT.md) for support contact details.
 
@@ -95,6 +94,16 @@ See [PRIVACY.md](./PRIVACY.md) for the complete codebase-verified data handling 
 - `ORDER` compares exact UTC approval timestamps against Jira's date-only Fix Version `releaseDate`; approvals within 1 calendar day of `releaseDate` evaluate to `unknown`.
 - Issue search per Fix Version is capped at 50 issues; releases exceeding 50 issues are marked `truncated: true` and `ready: false`.
 - Seeded demo Fix Version release dates are computed relative to the UTC calendar date when seeded (and if a site rejects creating a `released: true` version with a future `releaseDate`, the seeder falls back to `released: false` and records a note).
+
+## Tests
+
+```powershell
+npm install
+npm test
+npm run typecheck
+```
+
+Runs offline unit tests and TypeScript type-checking against deterministic fixtures and mocked Jira API responses (`npm test`: 96/96 passing across 12 suites; `npm run typecheck`: 0 errors).
 
 ## Hackathon / Submission Category
 

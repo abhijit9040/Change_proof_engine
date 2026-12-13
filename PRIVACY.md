@@ -1,7 +1,7 @@
 # Privacy Policy — ChangeProof
 
-**Provider:** `<COMPANY_NAME>`  
-**Support / Privacy Contact:** `<SUPPORT_EMAIL>`  
+**Provider:** Independent developer (Abhijit Sahoo)  
+**Support / Privacy Contact:** GitHub Issues: https://github.com/abhijit9040/Change_proof_engine/issues  
 
 This document describes strictly what the ChangeProof Forge app reads, writes, processes, and stores, verified directly against the application source code (`manifest.yml` and `src/`).
 
@@ -39,6 +39,7 @@ All data stays within Atlassian's Forge runtime (`nodejs24.x`) and your Jira Clo
 - `manifest.yml` declares **no** `permissions.external` block.
 - Application code (`src/`) makes **no** `fetch()` or external HTTP calls to non-Atlassian hosts; all Jira API requests go exclusively through `@forge/api` (`requestJira`).
 - Resolver timing logs (`console.log` in `src/seed/dashboardResolvers.ts` and `src/seed/forgeResolver.ts`) emit only `{ fn, durationMs, issueCount, truncated }` with no issue keys, account IDs, names, or emails.
+- Action outputs (issue keys, sanitized status and version names, verdicts, and fixed text) are returned to the Rovo agent, which Atlassian operates. ChangeProof calls no other LLM and does not use Forge LLMs.
 
 ## 5. Data Retention
 

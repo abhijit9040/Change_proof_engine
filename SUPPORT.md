@@ -1,7 +1,7 @@
 # Support — ChangeProof
 
-**Maintainer:** `<COMPANY_NAME>`  
-**Support Contact:** `<SUPPORT_EMAIL>`  
+**Maintainer:** Independent developer (Abhijit Sahoo)  
+**Support Contact:** GitHub Issues: https://github.com/abhijit9040/Change_proof_engine/issues  
 
 ## Troubleshooting First Steps
 
@@ -13,7 +13,7 @@ Before reporting a bug, open the **ChangeProof** page in your Jira project's lef
 
 ## Reporting an Issue
 
-Send an email to `<SUPPORT_EMAIL>` with:
+Open an issue at GitHub Issues (`https://github.com/abhijit9040/Change_proof_engine/issues`) with:
 
 1. App version / build stamp shown at the bottom of the ChangeProof project page (for example, `phase-4d`).
 2. Whether the issue occurred in **Rovo Chat** or on the **Jira Project Page** (`Releases`, `Setup check`, or `Demo data`).
