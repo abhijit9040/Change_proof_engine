@@ -122,6 +122,14 @@ modules:
         - checkRelease
         - explainGap
         - generateEvidencePack
+  rovo:mcp:
+    - key: changeproof-mcp
+      name: ChangeProof MCP
+      tools:
+        - listReleases
+        - checkRelease
+        - explainGap
+        - generateEvidencePack
   function:
     - key: listReleasesFn
       handler: index.listReleases
@@ -149,6 +157,14 @@ app:
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/9f4f45f3-8e4b-45e9-863a-2a6bc98642b9
+  rovo:
+    tag: chproof
+    description: Read-only release compliance tools for Jira release audits
+    keywords:
+      - jira
+      - release
+      - audit
+      - rovo
 permissions:
   scopes:
     - read:jira-work

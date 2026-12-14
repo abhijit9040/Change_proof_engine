@@ -75,6 +75,7 @@ If any required Jira source call fails, returns partial pagination, or hits miss
 - **Pure Deterministic Engine (`src/engine/`)**: `controls.ts`, `evaluate.ts`, `evidencePack.ts`, and `types.ts` contain zero `@forge/*` imports and make no network or clock calls during evaluation. Outputs are completely deterministic for a given input and injected timestamp.
 - **Fail-Closed Jira Adapters (`src/adapters/`)**: Input validators (`validateProjectKey`, `validateIssueKey`), JQL literal escaping, `encodeURIComponent`-guarded request construction, paginated Jira REST v3 fetching (with retry-once on HTTP 429 and explicit incompleteness propagation), and PII stripping before data leaves `jira.ts`.
 - **Rovo Agent & Actions (`src/actions/` + `manifest.yml`)**: `changeproof-agent` exposes four read-only `GET` Rovo actions (`listReleases`, `checkRelease`, `explainGap`, `generateEvidencePack`). The agent prompt restricts Rovo to explaining pre-computed `display` tables, counts, fixed remediations, and exact `limitations` without summarizing unverified claims.
+- **MCP Server (`rovo:mcp` in `manifest.yml`)**: Exposes the same four read-only `GET` actions as MCP tools (`listReleases`, `checkRelease`, `explainGap`, `generateEvidencePack`) for custom agents in Rovo Studio and (when explicitly enabled by a site admin) external MCP clients via `https://mcp.atlassian.com/forge/<appId>`. The demo seeder is not an action and is never exposed as an MCP tool.
 - **Redaction Guard (`src/actions/redactionGuard.ts`)**: Scans every Rovo action, UI resolver, and seeder response and blocks output if `@` characters, `accountId` patterns/substrings, or UUIDs appear.
 - **Project Page & Demo Seeder (`src/ui/`, `src/seed/`)**: Built with Forge UI Kit (`render: native`). The demo seeder (`src/seed/run.ts`) is the **only** writer in the app and executes **only** when a user explicitly clicks **Seed demo data** and **Confirm seed** on the project page — never as a Rovo action.
 
@@ -83,8 +84,8 @@ If any required Jira source call fails, returns partial pagination, or hits miss
 - All compliance checks and Rovo actions run strictly read-only as the signed-in user (`api.asUser().requestJira`).
 - Summaries, descriptions, and comments are never fetched. Version and status names are length-capped (50 characters) and stripped of control characters, and the agent prompt treats all tool output as untrusted data.
 - User names, emails, avatar URLs, and `accountId` values are never included in action or evidence pack outputs.
-- Zero external network egress (`permissions.external` is not declared) and zero persistent Forge Storage/KVS retention.
-- ChangeProof makes no Forge LLM calls: the checks are deterministic code, and the conversational layer is a Rovo agent that only explains tool output.
+- No direct outbound network requests from app code (`permissions.external` is not declared) and zero persistent Forge Storage/KVS retention. External MCP-client exposure is a Preview feature, off by default, and only a site admin can enable it; when enabled, tool outputs (issue keys, sanitized status and version names, verdicts, and fixed text) go to the external client the admin connects.
+- ChangeProof makes no Forge LLM calls or other LLM calls of its own: the checks are deterministic code, and the conversational layer is a Rovo agent (or connected client via MCP) that receives only tool outputs.
 
 See [PRIVACY.md](./PRIVACY.md) for the complete codebase-verified data handling breakdown and [SUPPORT.md](./SUPPORT.md) for support contact details.
 
@@ -103,8 +104,8 @@ npm test
 npm run typecheck
 ```
 
-Runs offline unit tests and TypeScript type-checking against deterministic fixtures and mocked Jira API responses (`npm test`: 96/96 passing across 12 suites; `npm run typecheck`: 0 errors).
+Runs offline unit tests and TypeScript type-checking against deterministic fixtures and mocked Jira API responses (`npm test`: 101/101 passing across 13 suites; `npm run typecheck`: 0 errors).
 
 ## Hackathon / Submission Category
 
-- **Bonus category targeted**: **Agents only** (implemented via `rovo:agent` and read-only `action` modules, supported by a Forge `jira:projectPage` for project setup, release inspection, and demo seeding).
+- **Bonus categories targeted**: **Agents** and **MCP** — implements a Rovo agent (`rovo:agent`) and exposes its four read-only `GET` actions as tools through Forge's `rovo:mcp` MCP server module (for custom Rovo Studio agents and admin-enabled external MCP clients), alongside a supporting Forge `jira:projectPage` for setup check, release inspection, and demo seeding.

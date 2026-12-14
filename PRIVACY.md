@@ -32,14 +32,15 @@ When running the **Setup check** or **Demo data** seeder on the Jira project pag
 - **Read-only compliance & Rovo path**: All Rovo actions (`listReleases`, `checkRelease`, `explainGap`, `generateEvidencePack`) and the **Releases** / **Setup check** dashboard tabs perform **zero writes**.
 - **Demo data seeder is the only writer (`src/seed/run.ts`)**: `src/seed/run.ts` is the only code in the app that performs Jira writes, and it runs **only when a user clicks Seed demo data and Confirm seed** in the **Demo data** tab on the project page (after typing the project key confirmation). It never modifies or deletes pre-existing issues or Fix Versions; it only creates new demo Fix Versions (`POST /rest/api/3/version`), demo issues labeled `changeproof-demo` and linked `test-evidence` issues (`POST /rest/api/3/issue`), transitions on those newly created issues (`POST /rest/api/3/issue/{key}/transitions`), and issue links (`POST /rest/api/3/issueLink`) within that project.
 
-## 4. Where Data Goes (Zero External Egress)
+## 4. Where Data Goes
 
-All data stays within Atlassian's Forge runtime (`nodejs24.x`) and your Jira Cloud site:
+By default (and unless a site admin enables external MCP-client exposure), data stays within Atlassian's Forge runtime (`nodejs24.x`) and your Jira Cloud site:
 
 - `manifest.yml` declares **no** `permissions.external` block.
 - Application code (`src/`) makes **no** `fetch()` or external HTTP calls to non-Atlassian hosts; all Jira API requests go exclusively through `@forge/api` (`requestJira`).
 - Resolver timing logs (`console.log` in `src/seed/dashboardResolvers.ts` and `src/seed/forgeResolver.ts`) emit only `{ fn, durationMs, issueCount, truncated }` with no issue keys, account IDs, names, or emails.
 - Action outputs (issue keys, sanitized status and version names, verdicts, and fixed text) are returned to the Rovo agent, which Atlassian operates. ChangeProof calls no other LLM and does not use Forge LLMs.
+- **MCP tool exposure (Preview)**: The same four read-only `GET` actions (`listReleases`, `checkRelease`, `explainGap`, `generateEvidencePack`) are also exposed as MCP tools (`rovo:mcp`) for custom agents in Rovo Studio. External-client exposure (`https://mcp.atlassian.com/forge/<appId>`) is a Preview feature that is **off by default**, and **only a site admin can enable it** per site in Atlassian Administration (**Apps > Sites > your site > Connected apps**). When enabled, tool outputs (issue keys, sanitized status and version names, verdicts, and fixed text) are sent to the external MCP client the admin connects and the user authorizes; ChangeProof still calls no other LLM and does not use Forge LLMs.
 
 ## 5. Data Retention
 
