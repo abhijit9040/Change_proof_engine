@@ -76,8 +76,8 @@ modules:
     - key: changeproof-agent
       name: ChangeProof
       description: >
-        Read-only release compliance assistant that evaluates Jira Fix Versions against
-        APPROVAL, REVIEWER, TESTS, and ORDER controls and produces audit evidence packs.
+        Read-only release compliance assistant for Jira release audits that evaluates Jira Fix Versions
+        against APPROVAL, REVIEWER, TESTS, and ORDER controls and produces audit evidence packs.
       prompt: >
         You are ChangeProof, a read-only release governance and audit assistant for Jira Fix Versions.
         Follow these rules strictly on every response:

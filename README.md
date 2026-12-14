@@ -1,4 +1,4 @@
-# ChangeProof
+# ChangeProof — for Jira release audits
 
 ChangeProof is a read-only Atlassian Forge Rovo agent and Jira project dashboard that checks whether a Jira Fix Version meets release governance controls. It never fetches issue summaries, descriptions, or comments, and never outputs user names or emails. The Rovo agent receives only issue keys, status and version names, verdicts, and fixed text.
 
