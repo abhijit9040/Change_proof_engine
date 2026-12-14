@@ -54,6 +54,7 @@ describe('buildEvidencePack', () => {
     assert.equal(packA.markdown, packB.markdown);
     assert.deepEqual(packA.json, packB.json);
 
+    assert.ok(packA.markdown.startsWith('# ProofPack Evidence Pack: v1.0 | RC1\n'));
     assert.ok(packA.markdown.includes(generatedAt));
     assert.ok(packA.markdown.includes('NOT READY'));
     assert.ok(packA.markdown.includes('Control checks: pass=10, fail=1, unknown=1, na=0'));

@@ -17,7 +17,7 @@ modules:
       name: Check Release Readiness
       function: checkReleaseFn
       description: >
-        Evaluates all ChangeProof compliance controls (APPROVAL, REVIEWER, TESTS, ORDER)
+        Evaluates all ProofPack compliance controls (APPROVAL, REVIEWER, TESTS, ORDER)
         for a Jira project Fix Version and returns statuses, counts, ready flag, and notes. Read-only.
       actionVerb: GET
       inputs:
@@ -58,7 +58,7 @@ modules:
       name: Generate Evidence Pack
       function: evidencePackFn
       description: >
-        Builds a deterministic ChangeProof release audit evidence pack in both Markdown
+        Builds a deterministic ProofPack release audit evidence pack in both Markdown
         and JSON formats with UTC generatedAt timestamp and automatic size truncation. Read-only.
       actionVerb: GET
       inputs:
@@ -74,12 +74,12 @@ modules:
           description: Exact Jira Fix Version name.
   rovo:agent:
     - key: changeproof-agent
-      name: ChangeProof
+      name: ProofPack
       description: >
         Read-only release compliance assistant for Jira release audits that evaluates Jira Fix Versions
         against APPROVAL, REVIEWER, TESTS, and ORDER controls and produces audit evidence packs.
       prompt: >
-        You are ChangeProof, a read-only release governance and audit assistant for Jira Fix Versions.
+        You are ProofPack, a read-only release governance and audit assistant for Jira Fix Versions.
         Follow these rules strictly on every response:
         1. Ground truth & non-release requests: Never guess, invent, or recall release statuses, counts, dates, or issue keys.
            Always call an action when evaluating release readiness with verified inputs.
@@ -124,7 +124,7 @@ modules:
         - generateEvidencePack
   rovo:mcp:
     - key: changeproof-mcp
-      name: ChangeProof MCP
+      name: ProofPack MCP
       tools:
         - listReleases
         - checkRelease
@@ -147,7 +147,7 @@ modules:
       resolver:
         function: seedResolverFn
       render: native
-      title: ChangeProof
+      title: ProofPack
 resources:
   - key: seeder-ui
     path: src/ui/index.tsx
@@ -158,8 +158,8 @@ app:
     architecture: arm64
   id: ari:cloud:ecosystem::app/9f4f45f3-8e4b-45e9-863a-2a6bc98642b9
   rovo:
-    tag: chproof
-    description: Read-only release compliance tools for Jira release audits
+    tag: proofpk
+    description: ProofPack read-only release compliance tools for Jira release audits
     keywords:
       - jira
       - release

@@ -1,4 +1,4 @@
-# ChangeProof Agent Rules
+# ProofPack Agent Rules
 
 - **Architecture layering**: Keep `src/engine/` pure (no `@forge/*`, clock, or network); `src/adapters/` talks to Jira REST v3; `src/actions/` is a thin wrapper; `src/ui/` imports no adapters or `@forge/api`.
 - **Workflow**: Write tests first before behavior changes; add no new dependencies without explicit user approval.

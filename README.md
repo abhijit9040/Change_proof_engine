@@ -1,10 +1,10 @@
-# ChangeProof — for Jira release audits
+# ProofPack — for Jira release audits
 
-ChangeProof is a read-only Atlassian Forge Rovo agent and Jira project dashboard that checks whether a Jira Fix Version meets release governance controls. It never fetches issue summaries, descriptions, or comments, and never outputs user names or emails. The Rovo agent receives only issue keys, status and version names, verdicts, and fixed text.
+ProofPack is a read-only Atlassian Forge Rovo agent and Jira project dashboard that checks whether a Jira Fix Version meets release governance controls. It never fetches issue summaries, descriptions, or comments, and never outputs user names or emails. The Rovo agent receives only issue keys, status and version names, verdicts, and fixed text.
 
 ## Judge quick start
 
-> **Compatibility note:** The **ChangeProof** project page (Setup check, Demo data seeder, and Releases dashboard) works on any Jira Cloud site **without** Rovo. The conversational **ChangeProof** agent requires a **Rovo-enabled** Jira Cloud site.
+> **Compatibility note:** The **ProofPack** project page (Setup check, Demo data seeder, and Releases dashboard) works on any Jira Cloud site **without** Rovo. The conversational **ProofPack** agent requires a **Rovo-enabled** Jira Cloud site.
 
 > **Write behavior:** All compliance checks, Setup checks, dashboard tabs, and Rovo actions are strictly read-only. The **Demo data** seeder is the **only** component that writes to Jira, and it runs **only when you click Seed demo data and Confirm seed**.
 
@@ -12,11 +12,11 @@ ChangeProof is a read-only Atlassian Forge Rovo agent and Jira project dashboard
 2. **Create a test space**: In Jira, create a new **team-managed Kanban** space (use any space key, referred to below as `<KEY>`).
 3. **Add the `Approved` column**: Open the space board settings/columns and rename the middle column to `Approved` (or add a column with that exact name), keeping `To Do`, `In Review`, and `Done`.
 4. **Enable Releases**: Click **`+`** at the end of the space tab row, select **Releases**, and click **Add to navigation**.
-5. **Run Setup check**: Open the **ChangeProof** tab in the space navigation, switch to **Setup check**, and verify all 4 checks are green (`pass`).
+5. **Run Setup check**: Open the **ProofPack** tab in the space navigation, switch to **Setup check**, and verify all 4 checks are green (`pass`).
 6. **Seed demo data** *(runs only on click)*: Open **Demo data**, type `<KEY>` into the confirmation field, click **Seed demo data**, then click **Confirm seed**. This creates 4 non-destructive Fix Versions labeled `changeproof-demo` (`demo-clean-1.0`, `demo-violations-1.1`, `demo-late-1.2`, and `demo-sameday-1.3`):
    - Seeded release dates are computed relative to the UTC seed day: `demo-late-1.2` (`-3d`) and `demo-sameday-1.3` (`today`) keep their expected outcomes (`ORDER` fail and `ORDER` unknown), and `demo-violations-1.1` stays unreleased (`ORDER` na).
 7. **Inspect the Releases dashboard**: Open the **Releases** tab and pick `demo-violations-1.1` from the dropdown to see the changes × controls table, exact failure gaps/remediations, and the Markdown evidence pack.
-8. **Try Rovo chat** *(requires a Rovo-enabled site)*: Open Rovo Chat, select **ChangeProof**, and run any of these prompts (replacing `<KEY>` with your space key):
+8. **Try Rovo chat** *(requires a Rovo-enabled site)*: Open Rovo Chat, select **ProofPack**, and run any of these prompts (replacing `<KEY>` with your space key):
    - `List releases in <KEY>`
    - `Check release readiness for <KEY> version demo-clean-1.0`
    - `Explain compliance gaps for demo-violations-1.1 in <KEY>`
@@ -24,7 +24,7 @@ ChangeProof is a read-only Atlassian Forge Rovo agent and Jira project dashboard
 
 ## Problem & What It Does
 
-Release managers and engineering teams often verify release readiness manually across Jira tickets, workflow histories, and linked test issues. ChangeProof automates that check deterministically against four controls per change (issue in the Fix Version):
+Release managers and engineering teams often verify release readiness manually across Jira tickets, workflow histories, and linked test issues. ProofPack automates that check deterministically against four controls per change (issue in the Fix Version):
 
 - **APPROVAL**: Verifies the issue transitioned into an approved status (`Approved`), and was not later moved back to a pre-approval status (`To Do`, `Backlog`, `In Progress`, `In Review`, `Reopened`) without re-approval.
 - **REVIEWER**: Verifies the actor (`accountId`) who performed the latest approval transition is different from the change author (`assignee`, or `reporter` when unassigned).
@@ -41,11 +41,11 @@ If any required Jira source call fails, returns partial pagination, or hits miss
 
 ## Install
 
-- [Install ChangeProof on your Jira Cloud site](https://developer.atlassian.com/console/install/9f4f45f3-8e4b-45e9-863a-2a6bc98642b9?signature=AYABeKxmPEKdhTsE5raoxsagoZoAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBgfg8jA7ZJSIpc1hcnEDCyQAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDPlUQ7GCSFTg%2F2tgSAIBEIA7CA5wHHW3ie2X%2FsnuSpfRaWOYknKa3hiFZbS3eIkWOkrkoHbLSkrPtrEhDx7UXqeMt0NZYZbkZFB0lz8AB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHXOgUTo%2FUPMf0sp2h5DBX8AAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMTRmn8V5ohtildJRJAgEQgDunvqV9Pp3zPDGTnFzMRxb2vaYy6iUiYrQ62GCRf9Fkj9UYBmx4ple4mAI4dsVKAsxQx3KQInpu9QYa3wAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAVsqrr%2BIRddN3fX%2BgU4gg34AAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAwNoRyYJmU4jc61QuACARCAO0v6vJQBZMLPEaRaYK3SXh2%2F%2FGRK6GZFqHxWn5dwYPuXRIpt4yoIPZ9DPeZvo9QHFGCBSfh2DOxbDp5%2FAgAAAAAMAAAQAAAAAAAAAAAAAAAAAFcEusXnOaqU95hMyYUECM3%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADJIoMQAEVdSnZ8ETFDDZpOp4CWcL8FSvU73Kc7gEMXtUrIdLaO%2F5ppmM4qNYAaQZ3EkXKTYBzxoxteX%2FWfV5c2Q%2FAo%3D&product=jira)
+- [Install ProofPack on your Jira Cloud site](https://developer.atlassian.com/console/install/9f4f45f3-8e4b-45e9-863a-2a6bc98642b9?signature=AYABeKxmPEKdhTsE5raoxsagoZoAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBgfg8jA7ZJSIpc1hcnEDCyQAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDPlUQ7GCSFTg%2F2tgSAIBEIA7CA5wHHW3ie2X%2FsnuSpfRaWOYknKa3hiFZbS3eIkWOkrkoHbLSkrPtrEhDx7UXqeMt0NZYZbkZFB0lz8AB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHXOgUTo%2FUPMf0sp2h5DBX8AAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMTRmn8V5ohtildJRJAgEQgDunvqV9Pp3zPDGTnFzMRxb2vaYy6iUiYrQ62GCRf9Fkj9UYBmx4ple4mAI4dsVKAsxQx3KQInpu9QYa3wAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAVsqrr%2BIRddN3fX%2BgU4gg34AAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAwNoRyYJmU4jc61QuACARCAO0v6vJQBZMLPEaRaYK3SXh2%2F%2FGRK6GZFqHxWn5dwYPuXRIpt4yoIPZ9DPeZvo9QHFGCBSfh2DOxbDp5%2FAgAAAAAMAAAQAAAAAAAAAAAAAAAAAFcEusXnOaqU95hMyYUECM3%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADJIoMQAEVdSnZ8ETFDDZpOp4CWcL8FSvU73Kc7gEMXtUrIdLaO%2F5ppmM4qNYAaQZ3EkXKTYBzxoxteX%2FWfV5c2Q%2FAo%3D&product=jira)
 
 ## First Steps After Installing
 
-1. Open any Jira project and open the ChangeProof tab in the space navigation (click `+` at the end of the tab row if it is not shown).
+1. Open any Jira project and open the ProofPack tab in the space navigation (click `+` at the end of the tab row if it is not shown).
 2. Open the **Setup check** tab first to run read-only prerequisites against the project:
    - Fix Versions (`Releases`) field availability
    - Required workflow statuses (`To Do`, `In Review`, `Approved`, `Done`) — if `Approved` is missing, add a board column / status named `Approved`
@@ -56,7 +56,7 @@ If any required Jira source call fails, returns partial pagination, or hits miss
    - `demo-violations-1.1` (mixed violations: self-approval, missing test evidence, never approved, plus one clean control)
    - `demo-late-1.2` (approved after `-3d` release date -> `ORDER` fail)
    - `demo-sameday-1.3` (release date `today` -> `ORDER` unknown)
-4. Inspect compliance tables, gaps, and audit evidence packs on the **Releases** tab, or open **Rovo Chat** and select **ChangeProof**.
+4. Inspect compliance tables, gaps, and audit evidence packs on the **Releases** tab, or open **Rovo Chat** and select **ProofPack**.
 
 ## Sample Rovo Prompts
 
@@ -85,7 +85,7 @@ If any required Jira source call fails, returns partial pagination, or hits miss
 - Summaries, descriptions, and comments are never fetched. Version and status names are length-capped (50 characters) and stripped of control characters, and the agent prompt treats all tool output as untrusted data.
 - User names, emails, avatar URLs, and `accountId` values are never included in action or evidence pack outputs.
 - No direct outbound network requests from app code (`permissions.external` is not declared) and zero persistent Forge Storage/KVS retention. External MCP-client exposure is a Preview feature, off by default, and only a site admin can enable it; when enabled, tool outputs (issue keys, sanitized status and version names, verdicts, and fixed text) go to the external client the admin connects.
-- ChangeProof makes no Forge LLM calls or other LLM calls of its own: the checks are deterministic code, and the conversational layer is a Rovo agent (or connected client via MCP) that receives only tool outputs.
+- ProofPack makes no Forge LLM calls or other LLM calls of its own: the checks are deterministic code, and the conversational layer is a Rovo agent (or connected client via MCP) that receives only tool outputs.
 
 See [PRIVACY.md](./PRIVACY.md) for the complete codebase-verified data handling breakdown and [SUPPORT.md](./SUPPORT.md) for support contact details.
 
@@ -104,7 +104,7 @@ npm test
 npm run typecheck
 ```
 
-Runs offline unit tests and TypeScript type-checking against deterministic fixtures and mocked Jira API responses (`npm test`: 101/101 passing across 13 suites; `npm run typecheck`: 0 errors).
+Runs offline unit tests and TypeScript type-checking against deterministic fixtures and mocked Jira API responses (`npm test`: 102/102 passing across 13 suites; `npm run typecheck`: 0 errors).
 
 ## Hackathon / Submission Category
 

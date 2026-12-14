@@ -569,7 +569,7 @@ export async function seedVersionForProject(
             fields: {
               project: { key: projectKey },
               issuetype: { id: workflow.issueTypeId },
-              summary: `[ChangeProof Demo] Test evidence for ${changeKey}`,
+              summary: `[ProofPack Demo] Test evidence for ${changeKey}`,
               labels: [DEMO_LABEL, TEST_EVIDENCE_LABEL],
             },
           },

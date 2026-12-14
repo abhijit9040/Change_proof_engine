@@ -117,7 +117,7 @@ export function buildEvidencePack(
   }
 
   const lines: string[] = [
-    `# ChangeProof Evidence Pack: ${escapeInline(report.versionName)}`,
+    `# ProofPack Evidence Pack: ${escapeInline(report.versionName)}`,
     '',
     `- **Release:** ${escapeInline(ctx.versionName)}`,
     `- **Release Status:** ${ctx.released ? 'Released' : 'Unreleased'}`,

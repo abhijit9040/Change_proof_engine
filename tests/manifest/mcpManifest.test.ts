@@ -128,4 +128,27 @@ describe('manifest.yml MCP exposure invariants', () => {
     assert.equal(exampleLeakRe.test(rovoMcpBlock), false);
     assert.equal(exampleLeakRe.test(appRovoBlock), false);
   });
+
+  it('uses ProofPack display names and proofpk tag while preserving all internal module keys', () => {
+    const projectPageBlock = getBlock(
+      manifestText,
+      /^  jira:projectPage:\s*$/,
+      /^(?:  [a-zA-Z0-9:_-]+:|[a-zA-Z0-9_-]+:)\s*$/,
+    );
+
+    // Module keys preserved
+    assert.match(rovoAgentBlock, /^\s*-\s+key:\s*changeproof-agent\s*$/m);
+    assert.match(rovoMcpBlock, /^\s*-\s+key:\s*changeproof-mcp\s*$/m);
+    assert.match(projectPageBlock, /^\s*-\s+key:\s*changeproof-demo-seeder\s*$/m);
+
+    // Display strings renamed to ProofPack + subtitle kept
+    assert.match(rovoAgentBlock, /^\s*name:\s*ProofPack\s*$/m);
+    assert.match(rovoAgentBlock, /You are ProofPack,/);
+    assert.match(rovoAgentBlock, /for Jira release audits/);
+    assert.match(rovoMcpBlock, /^\s*name:\s*ProofPack MCP\s*$/m);
+    assert.match(projectPageBlock, /^\s*title:\s*ProofPack\s*$/m);
+    assert.match(appRovoBlock, /^\s*tag:\s*proofpk\s*$/m);
+    assert.match(appRovoBlock, /ProofPack/);
+    assert.match(appRovoBlock, /for Jira release audits/);
+  });
 });

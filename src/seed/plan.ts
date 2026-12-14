@@ -85,7 +85,7 @@ export function buildSeedPlan(today: string): AdapterResult<SeedVersionPlan[]> {
 
   const cleanChanges: SeedChangeSpec[] = [1, 2, 3].map((n) => ({
     id: `clean-${n}`,
-    summary: `[ChangeProof Demo] Verified change #${n} for demo-clean-1.0`,
+    summary: `[ProofPack Demo] Verified change #${n} for demo-clean-1.0`,
     requiresDistinctAuthor: true,
     preferDistinctAuthor: true,
     selfApproved: false,
@@ -109,7 +109,7 @@ export function buildSeedPlan(today: string): AdapterResult<SeedVersionPlan[]> {
         changes: [
           {
             id: 'viol-self-approved',
-            summary: '[ChangeProof Demo] Self-approved change (REVIEWER fail)',
+            summary: '[ProofPack Demo] Self-approved change (REVIEWER fail)',
             requiresDistinctAuthor: false,
             preferDistinctAuthor: false,
             selfApproved: true,
@@ -118,7 +118,7 @@ export function buildSeedPlan(today: string): AdapterResult<SeedVersionPlan[]> {
           },
           {
             id: 'viol-no-tests',
-            summary: '[ChangeProof Demo] Approved without test-evidence link (TESTS fail)',
+            summary: '[ProofPack Demo] Approved without test-evidence link (TESTS fail)',
             requiresDistinctAuthor: false,
             preferDistinctAuthor: true,
             selfApproved: false,
@@ -127,7 +127,7 @@ export function buildSeedPlan(today: string): AdapterResult<SeedVersionPlan[]> {
           },
           {
             id: 'viol-unapproved',
-            summary: '[ChangeProof Demo] Pending review, never approved (APPROVAL fail)',
+            summary: '[ProofPack Demo] Pending review, never approved (APPROVAL fail)',
             requiresDistinctAuthor: false,
             preferDistinctAuthor: false,
             selfApproved: false,
@@ -136,7 +136,7 @@ export function buildSeedPlan(today: string): AdapterResult<SeedVersionPlan[]> {
           },
           {
             id: 'viol-clean-control',
-            summary: '[ChangeProof Demo] Clean control change inside demo-violations-1.1',
+            summary: '[ProofPack Demo] Clean control change inside demo-violations-1.1',
             requiresDistinctAuthor: true,
             preferDistinctAuthor: true,
             selfApproved: false,
@@ -152,7 +152,7 @@ export function buildSeedPlan(today: string): AdapterResult<SeedVersionPlan[]> {
         changes: [
           {
             id: 'late-order-fail',
-            summary: '[ChangeProof Demo] Approved after release date (ORDER fail)',
+            summary: '[ProofPack Demo] Approved after release date (ORDER fail)',
             requiresDistinctAuthor: true,
             preferDistinctAuthor: true,
             selfApproved: false,
@@ -168,7 +168,7 @@ export function buildSeedPlan(today: string): AdapterResult<SeedVersionPlan[]> {
         changes: [
           {
             id: 'sameday-order-unknown',
-            summary: '[ChangeProof Demo] Approved on release date (ORDER unknown)',
+            summary: '[ProofPack Demo] Approved on release date (ORDER unknown)',
             requiresDistinctAuthor: true,
             preferDistinctAuthor: true,
             selfApproved: false,

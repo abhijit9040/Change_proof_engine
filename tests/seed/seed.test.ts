@@ -157,6 +157,10 @@ describe('Phase 4a demo seeder', () => {
     assert.equal(byName['demo-clean-1.0'].released, true);
     assert.equal(byName['demo-clean-1.0'].releaseDate, '2026-02-02');
     assert.equal(byName['demo-clean-1.0'].changes.length, 3);
+    assert.ok(
+      byName['demo-clean-1.0'].changes.every((c) => c.summary.startsWith('[ProofPack Demo]')),
+      'Seeded issue summaries should carry ProofPack Demo branding',
+    );
 
     assert.equal(byName['demo-violations-1.1'].released, false);
     assert.equal(byName['demo-violations-1.1'].releaseDate, '2026-02-06');
